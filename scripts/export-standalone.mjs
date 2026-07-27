@@ -69,6 +69,7 @@ function makeStandalonePackageJson(srcPkg, externalDeps, extraDependencies = {},
       build: "node -e \"console.log('Standalone bundle is prebuilt')\"",
       start: `node dist/${options.entryFile ?? 'index.js'}`,
     },
+    allowScripts: {},
     engines: { node: '>=20.0.0' },
     publishConfig: {
       access: 'public',
@@ -140,7 +141,9 @@ async function exportServer(serverDir) {
     entryFile,
     type: 'module',
   });
-  await writeFile(join(outDir, 'package.json'), JSON.stringify(standalonePkg, null, 2) + '\n', 'utf8');
+  const standalonePkgJson = JSON.stringify(standalonePkg, null, 2) + '\n';
+  await writeFile(join(outDir, 'package.json'), standalonePkgJson);
+  await writeFile(join(outDir, '.npmrc'), 'ignore-scripts=true\n');
 
   const cursorSnippet = {
     mcpServers: {

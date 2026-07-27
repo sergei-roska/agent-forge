@@ -52,7 +52,7 @@ projects you trust and only with absolute paths you control.
 | `include_globs` | string[] | — | Glob allowlist; index only matching paths (e.g. `["src/**/*.ts"]`). |
 | `exclude_globs` | string[] | — | Extra globs to exclude beyond built-in defaults. |
 | `max_file_size_kb` | integer | `512` | Skip files larger than this (KB). |
-| `batch_size` | integer | `20` | Phase 2 embedding batch size. |
+| `batch_size` | integer | `15` | Phase 2 embedding batch size (default 15 for Gemini, 20 for Ollama). |
 | `enrich` | boolean | `true` | Generate chunk summary + tags via LLM before embedding. Requires Ollama; the run is refused if the model is unreachable, so pass `false` to index without it. |
 | `backend` | enum | `"gemini"` | Embedding backend: `"gemini"` or `"ollama"` (`"auto"` is a deprecated alias for `"gemini"`). No automatic fallback — see below. |
 | `confirm_backend` | boolean | `false` | Required (`true`) to run any backend other than `"gemini"`. |
@@ -160,6 +160,8 @@ start_indexing(project_path: "/abs/path/to/project")
 | `EMBED_MODEL` | *(per-backend default)* | Model override. Applied only when it names a model of the selected backend, so it can never mislabel the other one. Defaults: `gemini-embedding-2` / `qwen3-embedding:4b`. |
 | `EMBED_DIMENSION` | *(auto)* | Optional vector dimension override for Gemini (e.g. `3072`, `1536`, `768`). |
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | — | Google API key. Takes precedence over any key file. |
+| `GEMINI_MAX_RPM` | `90` | Maximum Requests Per Minute for Gemini rate limiter. |
+| `GEMINI_MAX_TPM` | `27000` | Maximum Tokens Per Minute for Gemini rate limiter. |
 | `GOOGLE_API_KEY_FILE` | — | Explicit path to a key file. |
 | *(key file)* | `~/.config/agent-forge/gemini.key` | Default key file, shared with the search server. Legacy `~/.google_api_key` is still read, but last. |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama base URL. |

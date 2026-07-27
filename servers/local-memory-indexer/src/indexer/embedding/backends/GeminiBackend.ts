@@ -1,4 +1,5 @@
 import { DEFAULT_BATCH_SIZE_GEMINI } from '../../../constants.js';
+import { getConfig } from '../../../config.js';
 import type {
   EmbeddingBackend,
   EmbedOptions,
@@ -6,6 +7,7 @@ import type {
   BackendCapabilities,
 } from '../EmbeddingBackend.js';
 import { resolveGoogleApiKey } from '../googleApiKey.js';
+import { SlidingWindowRateLimiter, estimateTokensForTexts } from '../rateLimiter.js';
 
 export class GeminiBackend implements EmbeddingBackend {
   readonly name = 'gemini' as const;
@@ -13,6 +15,7 @@ export class GeminiBackend implements EmbeddingBackend {
   private readonly apiKey: string | undefined;
   private readonly normalizedModel: string;
   private cachedDimensions: number | null = null;
+  private readonly rateLimiter: SlidingWindowRateLimiter;
   readonly model: string;
 
   constructor(
@@ -20,6 +23,8 @@ export class GeminiBackend implements EmbeddingBackend {
     apiKey?: string,
     batchSize?: number,
     private readonly outputDimensionality?: number,
+    maxRpm?: number,
+    maxTpm?: number,
   ) {
     this.batchSize = batchSize ?? DEFAULT_BATCH_SIZE_GEMINI;
     this.apiKey = apiKey ?? resolveGoogleApiKey();
@@ -30,9 +35,12 @@ export class GeminiBackend implements EmbeddingBackend {
     }
     this.model = effectiveModel;
     this.normalizedModel = effectiveModel.startsWith('models/') ? effectiveModel.slice(7) : effectiveModel;
-  }
 
-  private lastRequestTime = 0;
+    const cfg = getConfig();
+    const effectiveRpm = maxRpm ?? cfg.geminiMaxRpm;
+    const effectiveTpm = maxTpm ?? cfg.geminiMaxTpm;
+    this.rateLimiter = new SlidingWindowRateLimiter({ maxRpm: effectiveRpm, maxTpm: effectiveTpm });
+  }
 
   async embed(texts: string[], opts?: EmbedOptions): Promise<number[][]> {
     if (!this.apiKey) {
@@ -42,6 +50,19 @@ export class GeminiBackend implements EmbeddingBackend {
     if (texts.length === 0) {
       return [];
     }
+
+    // Auto-split batch if total estimated tokens exceed the max TPM limit
+    const estimatedTokens = estimateTokensForTexts(texts);
+    const { maxTpm } = this.rateLimiter.limits;
+    if (estimatedTokens > maxTpm && texts.length > 1) {
+      const mid = Math.floor(texts.length / 2);
+      const leftVecs = await this.embed(texts.slice(0, mid), opts);
+      const rightVecs = await this.embed(texts.slice(mid), opts);
+      return [...leftVecs, ...rightVecs];
+    }
+
+    // Acquire budget from rate limiter (handles sliding-window RPM and TPM pacing)
+    await this.rateLimiter.acquire(1, estimatedTokens);
 
     const timeoutMs = opts?.timeoutMs ?? 60_000;
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.normalizedModel}:batchEmbedContents`;
@@ -62,14 +83,6 @@ export class GeminiBackend implements EmbeddingBackend {
     let attempt = 0;
 
     while (attempt < maxRetries) {
-      // Pacing delay (ensure at least 1000ms between batch requests to respect RPM / TPM limits)
-      const now = Date.now();
-      const elapsedSinceLast = now - this.lastRequestTime;
-      if (elapsedSinceLast < 1000) {
-        await new Promise((r) => setTimeout(r, 1000 - elapsedSinceLast));
-      }
-      this.lastRequestTime = Date.now();
-
       const res = await fetch(url, {
         method: 'POST',
         headers: {
@@ -86,7 +99,6 @@ export class GeminiBackend implements EmbeddingBackend {
           const errText = await res.text();
           throw new Error(`Gemini embed rate limit exceeded (HTTP 429 after ${maxRetries} retries): ${errText.slice(0, 300)}`);
         }
-        // Read retry-after header if present, or use exponential backoff: 5s, 10s, 20s, 30s
         const retryAfterHeader = res.headers.get('retry-after');
         const backoffMs = retryAfterHeader ? Number(retryAfterHeader) * 1000 : Math.min(5000 * Math.pow(2, attempt - 1), 30000);
         await new Promise((r) => setTimeout(r, backoffMs));
@@ -136,18 +148,7 @@ export class GeminiBackend implements EmbeddingBackend {
   }
 
   async getCapabilities(): Promise<BackendCapabilities> {
-    let dimensions = this.outputDimensionality ?? this.cachedDimensions ?? 3072;
-    if (!this.cachedDimensions && this.apiKey) {
-      try {
-        const testVec = await this.embed(['dimension test'], { timeoutMs: 10_000 });
-        if (testVec[0]?.length) {
-          dimensions = testVec[0].length;
-        }
-      } catch {
-        // Fallback to default estimated dimensions if network test fails
-      }
-    }
-
+    const dimensions = this.outputDimensionality ?? this.cachedDimensions ?? 3072;
     return {
       name: 'gemini',
       model: this.model,
@@ -159,3 +160,4 @@ export class GeminiBackend implements EmbeddingBackend {
     };
   }
 }
+

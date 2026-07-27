@@ -40,7 +40,7 @@ function logSelectedBackend(caps: BackendCapabilities, latencyMs: number): void 
 export function getOptimalBatchSize(backendName: ResolvedBackend): number {
   switch (backendName) {
     case 'ollama': return 50;
-    case 'gemini': return 50;
+    case 'gemini': return 15;
   }
 }
 

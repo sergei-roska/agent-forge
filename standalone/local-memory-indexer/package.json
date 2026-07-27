@@ -1,6 +1,6 @@
 {
   "name": "@local-memory/indexer",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -10,6 +10,7 @@
     "build": "node -e \"console.log('Standalone bundle is prebuilt')\"",
     "start": "node dist/index.js"
   },
+  "allowScripts": {},
   "engines": {
     "node": ">=20.0.0"
   },

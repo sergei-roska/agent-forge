@@ -1,18 +1,23 @@
 #!/usr/bin/env node
-
-import { mkdir, readdir, rm, cp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { mkdir, readdir, rm, cp, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const ROOT = process.cwd();
 const STANDALONE_ROOT = resolve(ROOT, 'standalone');
-const SANDBOX_ROOT = resolve(ROOT, '.standalone-smoke');
+const SANDBOX_ROOT = resolve(tmpdir(), 'agent-forge-standalone-smoke');
 
-function run(cmd, args, cwd, env = {}) {
+function run(cmd, args, cwd, extraEnv = {}) {
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.npm_config_allow_scripts;
+  delete cleanEnv.NPM_CONFIG_ALLOW_SCRIPTS;
+  delete cleanEnv.npm_config_ignore_scripts;
+  delete cleanEnv.NPM_CONFIG_IGNORE_SCRIPTS;
   const res = spawnSync(cmd, args, {
     cwd,
     stdio: 'inherit',
-    env: { ...process.env, ...env },
+    env: { ...cleanEnv, ...extraEnv },
   });
   return res.status ?? 1;
 }
@@ -43,14 +48,17 @@ async function main() {
     await cp(srcDir, dstDir, { recursive: true });
 
     const serverId = detectServerIdFromDirName(pkgName);
-    const env =
-      serverId === 'drupal-codebase-introspect'
+    const env = {
+      ...(serverId === 'drupal-codebase-introspect'
         ? { DRUPAL_ROOT_DIR: '/tmp' }
         : {
             DRUPAL_BASE_URL: 'http://127.0.0.1',
             DRUPAL_AUTH_TYPE: 'none',
-          };
+          }),
+      npm_config_ignore_scripts: 'true',
+    };
 
+    await writeFile(join(dstDir, '.npmrc'), 'ignore-scripts=true\n');
     console.log(`\n[verify] ${serverId}: npm install`);
     if (run('npm', ['install', '--legacy-peer-deps'], dstDir, env) !== 0) {
       failures.push(`${serverId}: npm install failed`);

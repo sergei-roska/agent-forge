@@ -26,8 +26,8 @@ export const startIndexingInputShape = {
   batch_size: z
     .number()
     .int()
-    .default(20)
-    .describe('Phase 2 embedding batch size.'),
+    .optional()
+    .describe('Phase 2 embedding batch size (defaults to backend default: 15 for Gemini, 20 for Ollama).'),
   enrich: z
     .boolean()
     .default(true)

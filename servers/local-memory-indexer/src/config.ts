@@ -1,6 +1,14 @@
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { SCHEMA_VERSION, DEFAULT_ENRICH_MODEL, DEFAULT_MAX_FILE_SIZE_KB, DEFAULT_CHUNK_MAX_LINES, LOCK_TTL_MS } from './constants.js';
+import {
+  SCHEMA_VERSION,
+  DEFAULT_ENRICH_MODEL,
+  DEFAULT_MAX_FILE_SIZE_KB,
+  DEFAULT_CHUNK_MAX_LINES,
+  LOCK_TTL_MS,
+  DEFAULT_GEMINI_MAX_RPM,
+  DEFAULT_GEMINI_MAX_TPM,
+} from './constants.js';
 
 import { resolveGoogleApiKey } from './indexer/embedding/googleApiKey.js';
 
@@ -17,6 +25,8 @@ export interface IndexerConfig {
   embedModel?: string;
   embedDimension?: number;
   geminiApiKey?: string;
+  geminiMaxRpm: number;
+  geminiMaxTpm: number;
   enrichModel: string;
   maxFileSizeKb: number;
   chunkMaxLines: number;
@@ -38,6 +48,8 @@ export function getConfig(): IndexerConfig {
     embedModel: process.env['EMBED_MODEL'],
     embedDimension: process.env['EMBED_DIMENSION'] ? Number(process.env['EMBED_DIMENSION']) : undefined,
     geminiApiKey: resolveGoogleApiKey(),
+    geminiMaxRpm: Number(process.env['GEMINI_MAX_RPM'] ?? DEFAULT_GEMINI_MAX_RPM),
+    geminiMaxTpm: Number(process.env['GEMINI_MAX_TPM'] ?? DEFAULT_GEMINI_MAX_TPM),
     enrichModel: process.env['ENRICH_MODEL'] ?? DEFAULT_ENRICH_MODEL,
     maxFileSizeKb: Number(process.env['MAX_FILE_SIZE_KB'] ?? DEFAULT_MAX_FILE_SIZE_KB),
     chunkMaxLines: DEFAULT_CHUNK_MAX_LINES,
@@ -46,3 +58,4 @@ export function getConfig(): IndexerConfig {
     enrichConcurrency: Number(process.env['ENRICH_CONCURRENCY'] ?? 4),
   };
 }
+

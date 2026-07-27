@@ -30,7 +30,9 @@ export const NOMINAL_VECTOR_DIMS: Record<string, number> = {
 };
 
 export const DEFAULT_BATCH_SIZE_OLLAMA = 20;
-export const DEFAULT_BATCH_SIZE_GEMINI = 50;
+export const DEFAULT_BATCH_SIZE_GEMINI = 15;
+export const DEFAULT_GEMINI_MAX_RPM = 90;
+export const DEFAULT_GEMINI_MAX_TPM = 27000;
 
 export const DEFAULT_MAX_FILE_SIZE_KB = 512;
 export const DEFAULT_CHUNK_MAX_LINES = 120;

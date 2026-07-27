@@ -15,6 +15,7 @@ import {
   resolveBackendChoice,
   resolveEmbedModelFor,
   describeBackend,
+  getOptimalBatchSize,
   type ResolvedBackend,
 } from './embedding/EmbeddingBackendFactory.js';
 import {
@@ -28,7 +29,12 @@ import { IndexMetaRepo } from '../storage/repositories/IndexMetaRepo.js';
 import { IvfRebuild } from './optimization/IvfRebuild.js';
 import { ConcurrencyLock } from './ConcurrencyLock.js';
 import { getConfig } from '../config.js';
-import { SCHEMA_VERSION } from '../constants.js';
+import {
+  SCHEMA_VERSION,
+  DEFAULT_GEMINI_EMBED_MODEL,
+  DEFAULT_OLLAMA_EMBED_MODEL,
+  NOMINAL_VECTOR_DIMS,
+} from '../constants.js';
 import type { StartIndexingInput, StartIndexingOutput } from '../contracts/startIndexing.schema.js';
 import type { PauseIndexingOutput } from '../contracts/pauseIndexing.schema.js';
 import type { ResumeIndexingOutput } from '../contracts/resumeIndexing.schema.js';
@@ -430,18 +436,17 @@ export class RunCoordinator {
       if (this.capabilitiesCache.has(run.backend_used)) {
         backend_capabilities = this.capabilitiesCache.get(run.backend_used);
       } else {
-        const caps = await probeBackendCapabilities(run.backend_used);
-        if (caps) {
-          backend_capabilities = {
-            name: caps.name,
-            model: caps.model,
-            gpu_accelerated: caps.gpuAccelerated,
-            max_batch_size: caps.maxBatchSize,
-            dimensions: caps.dimensions,
-            estimated_throughput: caps.estimatedThroughput,
-          };
-          this.capabilitiesCache.set(run.backend_used, backend_capabilities);
-        }
+        const defaultModel = run.backend_used === 'gemini' ? DEFAULT_GEMINI_EMBED_MODEL : DEFAULT_OLLAMA_EMBED_MODEL;
+        const nominalDim = NOMINAL_VECTOR_DIMS[defaultModel] ?? 3072;
+        backend_capabilities = {
+          name: run.backend_used,
+          model: defaultModel,
+          gpu_accelerated: false,
+          max_batch_size: getOptimalBatchSize(run.backend_used),
+          dimensions: facts.meta?.vector_dim ?? nominalDim,
+          estimated_throughput: run.backend_used === 'gemini' ? 'High (Cloud REST API)' : 'Local GPU/CPU',
+        };
+        this.capabilitiesCache.set(run.backend_used, backend_capabilities);
       }
     }
 
@@ -504,6 +509,16 @@ export class RunCoordinator {
       backend: resolved,
       model:   backend.model ?? model,
       vector_dim: vectorDim,
+    });
+
+    const caps = await backend.getCapabilities();
+    this.capabilitiesCache.set(resolved, {
+      name: caps.name,
+      model: caps.model,
+      gpu_accelerated: caps.gpuAccelerated,
+      max_batch_size: caps.maxBatchSize,
+      dimensions: vectorDim,
+      estimated_throughput: caps.estimatedThroughput,
     });
 
     return { backend, name: resolved, model: backend.model ?? model, vectorDim };
