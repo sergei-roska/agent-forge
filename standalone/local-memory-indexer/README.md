@@ -92,19 +92,18 @@ Provide at least one of `run_id` or `project_path`.
 |---|---|---|
 | `project_path` | string | *(required)* Absolute project root whose index to delete. |
 
-## 🤖 Default Local Model Stack
+## 🤖 Model Stack & Strategy
 
-- embeddings: `qwen3-embedding:4b` via Ollama, with `Transformers.js` CPU fallback
-- chunk enrichment: `granite4.1:3b` via Ollama
+- **Primary Embedding Model**: `gemini-embedding-2.0` via Google Gemini API (Key loaded from `GEMINI_API_KEY` or `~/.google_api_key`).
+- **Offline / Local Fallback**: `qwen3-embedding:4b` via Ollama.
+- **Chunk Enrichment**: `granite4.1:3b` via Ollama.
 
-> [!NOTE]
-> This server stack is optimized to run smoothly on local setups, including laptop GPUs with 4 GB of VRAM.
-
-The search server must use the **same embedding model** that produced the index.
+> [!IMPORTANT]
+> The search server must use the **same embedding model** that produced the index. Vector spaces are model-specific; switching models requires re-indexing.
 
 ## 🚀 Installation & Configuration
 
-Ensure Ollama is running and the embedding model is pulled:
+When using local fallback (Ollama):
 ```bash
 ollama pull qwen3-embedding:4b
 ollama pull granite4.1:3b   # optional, for chunk enrichment
@@ -123,8 +122,11 @@ start_indexing(project_path: "/abs/path/to/project")
 |---|---|---|
 | `LOCAL_VECTOR_SEARCH_DATA_ROOT` | `~/.agent-forge/local-memory-search` | Shared data root (must match the search server). |
 | `LOCAL_VECTOR_SEARCH_DEFAULT_PROJECT` | `process.cwd()` | Default `project_path` when omitted by downstream tools. |
+| `EMBED_BACKEND` | `auto` | Embedding provider (`auto`, `gemini`, `ollama`). |
+| `EMBED_MODEL` | `gemini-embedding-2.0` (with key) / `qwen3-embedding:4b` (offline) | Embedding model selection. |
+| `EMBED_DIMENSION` | *(auto)* | Optional vector dimension override for Gemini (e.g. `3072`, `1536`, `768`). |
+| `GEMINI_API_KEY` | *(read from `~/.google_api_key`)* | Google API key for `gemini-embedding-2.0`. |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama base URL. |
-| `EMBED_MODEL` | `qwen3-embedding:4b` | Embedding model override. |
 | `ENRICH_MODEL` | `granite4.1:3b` | Chunk enrichment model override. |
 | `MAX_FILE_SIZE_KB` | `512` | Default max file size for scanning. |
 

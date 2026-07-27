@@ -147,18 +147,18 @@ The `filters` object is strictly validated. The supported keys (all optional) ar
   - `target_symbol` (string, required): End symbol name or qualified path.
   - `project_path` (string, optional)
 
-## 🤖 Default Local Model Stack
+## 🤖 Model Stack & Strategy
 
-- embeddings: `qwen3-embedding:4b` (must match the model the indexer used), with
-  a `Transformers.js` CPU fallback.
-- query-time re-ranking: `granite4.1:3b`.
+- **Primary Query Embedding Model**: `gemini-embedding-2.0` via Google Gemini API (must match indexer).
+- **Offline / Local Fallback**: `qwen3-embedding:4b` via Ollama.
+- **Query-Time Re-ranking**: `granite4.1:3b`.
 
-> [!NOTE]
-> This server's query embedding timeout has been optimized (increased to 30s) to allow seamless model swapping on laptop GPUs with 4 GB of VRAM.
+> [!IMPORTANT]
+> The search server must use the **same embedding model** that produced the index. Vector spaces are model-specific.
 
 ## 🚀 Installation & Configuration
 
-Ensure Ollama is running and the embedding model is pulled:
+When using local fallback (Ollama):
 ```bash
 ollama pull qwen3-embedding:4b
 ```
@@ -171,8 +171,11 @@ Index a project first via **`local-memory-indexer`**, then query here.
 |---|---|---|
 | `LOCAL_VECTOR_SEARCH_DATA_ROOT` | `~/.agent-forge/local-memory-search` | Shared data root (must match the indexer). |
 | `LOCAL_VECTOR_SEARCH_DEFAULT_PROJECT` | `process.cwd()` | Default `project_path` when omitted. |
+| `EMBED_BACKEND` | `auto` | Embedding provider (`auto`, `gemini`, `ollama`). |
+| `EMBED_MODEL` | `gemini-embedding-2.0` (with key) / `qwen3-embedding:4b` (offline) | Query embedding model. |
+| `EMBED_DIMENSION` | *(auto)* | Optional vector dimension override for Gemini (must match indexer). |
+| `GEMINI_API_KEY` | *(read from `~/.google_api_key`)* | Google API key for `gemini-embedding-2.0`. |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama base URL. |
-| `EMBED_MODEL` | `qwen3-embedding:4b` | Query embedding model (must match indexer). |
 | `RERANK_MODEL` | `granite4.1:3b` | LLM re-ranker for `retrieve_context_pack`. |
 
 ### Via npm (Recommended)

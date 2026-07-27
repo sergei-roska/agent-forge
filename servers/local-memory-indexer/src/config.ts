@@ -2,12 +2,17 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { SCHEMA_VERSION, DEFAULT_EMBED_MODEL, DEFAULT_ENRICH_MODEL, DEFAULT_MAX_FILE_SIZE_KB, DEFAULT_CHUNK_MAX_LINES, LOCK_TTL_MS } from './constants.js';
 
+import { resolveGoogleApiKey } from './indexer/embedding/googleApiKey.js';
+
 export interface IndexerConfig {
   /** Root dir for all per-project LanceDB + SQLite data. Shared with local-memory-search. */
   dataRoot: string;
   defaultProjectPath: string;
   ollamaBaseUrl: string;
   embedModel: string;
+  embedBackend?: string;
+  embedDimension?: number;
+  geminiApiKey?: string;
   enrichModel: string;
   maxFileSizeKb: number;
   chunkMaxLines: number;
@@ -27,6 +32,9 @@ export function getConfig(): IndexerConfig {
     ),
     ollamaBaseUrl: process.env['OLLAMA_BASE_URL'] ?? 'http://127.0.0.1:11434',
     embedModel: process.env['EMBED_MODEL'] ?? DEFAULT_EMBED_MODEL,
+    embedBackend: process.env['EMBED_BACKEND'] ?? process.env['EMBED_PROVIDER'],
+    embedDimension: process.env['EMBED_DIMENSION'] ? Number(process.env['EMBED_DIMENSION']) : undefined,
+    geminiApiKey: resolveGoogleApiKey(),
     enrichModel: process.env['ENRICH_MODEL'] ?? DEFAULT_ENRICH_MODEL,
     maxFileSizeKb: Number(process.env['MAX_FILE_SIZE_KB'] ?? DEFAULT_MAX_FILE_SIZE_KB),
     chunkMaxLines: DEFAULT_CHUNK_MAX_LINES,

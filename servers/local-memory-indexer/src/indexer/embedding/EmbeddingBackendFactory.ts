@@ -1,11 +1,12 @@
 import { getConfig } from '../../config.js';
 import { IndexerError, ErrorCode } from '../../errors/codes.js';
+import { GeminiBackend } from './backends/GeminiBackend.js';
 import { OllamaBackend } from './backends/OllamaBackend.js';
 import { TransformersJsBackend } from './backends/TransformersJsBackend.js';
 import type { BackendCapabilities, EmbeddingBackend } from './EmbeddingBackend.js';
 import { rootLogger } from '../../observability/logger.js';
 
-export type BackendOption = 'ollama' | 'transformers_js' | 'auto';
+export type BackendOption = 'ollama' | 'transformers_js' | 'gemini' | 'auto';
 
 export interface BackendFactoryOptions {
   backend?: BackendOption;
@@ -29,10 +30,11 @@ function logSelectedBackend(caps: BackendCapabilities, latencyMs: number): void 
 /**
  * Returns the recommended batch size for a given backend type.
  */
-export function getOptimalBatchSize(backendName: 'ollama' | 'transformers_js'): number {
+export function getOptimalBatchSize(backendName: 'ollama' | 'transformers_js' | 'gemini'): number {
   switch (backendName) {
     case 'ollama':          return 50;
     case 'transformers_js': return 25;
+    case 'gemini':          return 50;
   }
 }
 
@@ -43,7 +45,29 @@ export async function createEmbeddingBackend(
   opts: BackendFactoryOptions = {},
 ): Promise<EmbeddingBackend> {
   const cfg = getConfig();
-  const choice = opts.backend ?? 'auto';
+  let choice: BackendOption = opts.backend ?? (cfg.embedBackend as BackendOption) ?? 'auto';
+
+  // If auto choice and model name implies Gemini or embedBackend configured
+  if (choice === 'auto') {
+    if (cfg.embedBackend === 'gemini' || cfg.embedModel.startsWith('gemini') || cfg.embedModel.startsWith('text-embedding')) {
+      choice = 'gemini';
+    }
+  }
+
+  if (choice === 'gemini') {
+    const be = new GeminiBackend(cfg.embedModel, cfg.geminiApiKey, opts.batchSize, cfg.embedDimension);
+    const health = await be.healthCheck();
+    if (!health.healthy) {
+      throw new IndexerError(
+        ErrorCode.EMBEDDING_BACKEND_UNAVAILABLE,
+        `Gemini embedding model "${cfg.embedModel}" is unavailable. Verify API key in GEMINI_API_KEY env var or ~/.google_api_key.`,
+        { backend: 'gemini', model: cfg.embedModel },
+      );
+    }
+    const caps = await be.getCapabilities();
+    logSelectedBackend(caps, health.latencyMs);
+    return be;
+  }
 
   if (choice === 'ollama') {
     const be = new OllamaBackend(cfg.embedModel, cfg.ollamaBaseUrl, opts.batchSize);
@@ -75,7 +99,18 @@ export async function createEmbeddingBackend(
     return be;
   }
 
-  // ── auto: try Ollama first ──────────────────────────────────────────────────
+  // ── auto: try Gemini first if API key is present, then Ollama ─────────────
+  if (cfg.geminiApiKey) {
+    const gemini = new GeminiBackend(cfg.embedModel, cfg.geminiApiKey, opts.batchSize, cfg.embedDimension);
+    const health = await gemini.healthCheck();
+    if (health.healthy) {
+      const caps = await gemini.getCapabilities();
+      logSelectedBackend(caps, health.latencyMs);
+      return gemini;
+    }
+  }
+
+  // ── auto: try Ollama ────────────────────────────────────────────────────────
   const batchSizeOllama = opts.batchSize ?? getOptimalBatchSize('ollama');
   const ollama = new OllamaBackend(cfg.embedModel, cfg.ollamaBaseUrl, batchSizeOllama);
 
@@ -104,7 +139,7 @@ export async function createEmbeddingBackend(
   if (!tfjsHealth.healthy) {
     throw new IndexerError(
       ErrorCode.EMBEDDING_BACKEND_UNAVAILABLE,
-      'No healthy embedding backend available. Start Ollama with the embedding model pulled, or install @huggingface/transformers.',
+      'No healthy embedding backend available. Start Ollama with the embedding model pulled, provide a Gemini API key, or install @huggingface/transformers.',
       { backend: 'auto' },
     );
   }
@@ -118,7 +153,7 @@ export async function createEmbeddingBackend(
  * Used by get_indexing_status to report GPU/throughput for the active backend.
  */
 export async function probeBackendCapabilities(
-  backendName: 'ollama' | 'transformers_js',
+  backendName: 'ollama' | 'transformers_js' | 'gemini',
 ): Promise<BackendCapabilities | null> {
   try {
     const backend = await createEmbeddingBackend({ backend: backendName });

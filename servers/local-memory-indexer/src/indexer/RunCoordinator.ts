@@ -300,7 +300,7 @@ export class RunCoordinator {
     db.close();
 
     let backend_capabilities: GetIndexingStatusOutput['backend_capabilities'];
-    if (run.backend_used === 'ollama' || run.backend_used === 'transformers_js') {
+    if (run.backend_used === 'ollama' || run.backend_used === 'transformers_js' || run.backend_used === 'gemini') {
       if (this.capabilitiesCache.has(run.backend_used)) {
         backend_capabilities = this.capabilitiesCache.get(run.backend_used);
       } else {

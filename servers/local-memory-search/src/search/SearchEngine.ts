@@ -1,7 +1,7 @@
 import { LanceReader, type RawHit } from '../storage/LanceReader.js';
 import { SqliteReader } from '../storage/SqliteReader.js';
 import { buildWherePredicate } from '../storage/filters.js';
-import { QueryEmbedder } from '../embedding/QueryEmbedder.js';
+import { QueryEmbedder, type EmbedderBackend } from '../embedding/QueryEmbedder.js';
 import { normalizeQuery } from './normalize.js';
 import { fuseRrf } from './rrf.js';
 import { applyRecencyBoost } from './recency.js';
@@ -48,8 +48,8 @@ export interface RetrieveOutcome {
  */
 /** Minimal embedder contract — lets tests inject a deterministic encoder. */
 export interface QueryEmbedderLike {
-  embed(query: string): Promise<{ vector: number[]; backend: 'ollama' | 'transformers_js' }>;
-  probe(): Promise<{ available: boolean; backend?: 'ollama' | 'transformers_js' }>;
+  embed(query: string): Promise<{ vector: number[]; backend: EmbedderBackend }>;
+  probe(): Promise<{ available: boolean; backend?: EmbedderBackend }>;
 }
 
 export class SearchEngine {

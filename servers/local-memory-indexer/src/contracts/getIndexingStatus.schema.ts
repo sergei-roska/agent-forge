@@ -26,7 +26,7 @@ export interface IndexingProgress {
 }
 
 export interface BackendCapabilitiesOutput {
-  name: 'ollama' | 'transformers_js';
+  name: 'ollama' | 'transformers_js' | 'gemini';
   model: string;
   gpu_accelerated: boolean;
   max_batch_size: number;

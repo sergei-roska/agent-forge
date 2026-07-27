@@ -73,7 +73,7 @@ export interface ConsumerStats {
   chunks_embedded: number;
   chunks_errored: number;
   batches_processed: number;
-  backend_used: 'ollama' | 'transformers_js';
+  backend_used: 'ollama' | 'transformers_js' | 'gemini';
   paused: boolean;
   interrupted: boolean;
 }

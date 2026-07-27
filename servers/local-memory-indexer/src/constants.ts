@@ -11,6 +11,7 @@ export const DEFAULT_ENRICH_MODEL = 'granite4.1:3b';
 
 export const DEFAULT_BATCH_SIZE_OLLAMA = 20;
 export const DEFAULT_BATCH_SIZE_TRANSFORMERS = 25;
+export const DEFAULT_BATCH_SIZE_GEMINI = 50;
 
 export const DEFAULT_MAX_FILE_SIZE_KB = 512;
 export const DEFAULT_CHUNK_MAX_LINES = 120;

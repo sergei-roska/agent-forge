@@ -10,7 +10,7 @@ export interface HealthCheckResult {
 }
 
 export interface BackendCapabilities {
-  name: 'ollama' | 'transformers_js';
+  name: 'ollama' | 'transformers_js' | 'gemini';
   model: string;
   available: boolean;
   gpuAccelerated: boolean;
@@ -30,7 +30,7 @@ export interface ModelVerificationResult {
 }
 
 export interface EmbeddingBackend {
-  readonly name: 'ollama' | 'transformers_js';
+  readonly name: 'ollama' | 'transformers_js' | 'gemini';
   readonly batchSize: number;
 
   /** Optional warm-up (e.g. model load). Called before first embed. */
