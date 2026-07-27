@@ -108,4 +108,17 @@ CREATE INDEX IF NOT EXISTS idx_graph_nodes_file
   ON graph_nodes(project_path, file_path);
     `.trim(),
   },
+  {
+    name: '004_index_meta.sql',
+    sql: `
+CREATE TABLE IF NOT EXISTS index_meta (
+  project_path   TEXT PRIMARY KEY,
+  embed_backend  TEXT NOT NULL,
+  embed_model    TEXT NOT NULL,
+  vector_dim     INTEGER NOT NULL,
+  created_at     INTEGER,
+  updated_at     INTEGER
+);
+    `.trim(),
+  },
 ];

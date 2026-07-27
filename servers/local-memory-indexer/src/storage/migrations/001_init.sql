@@ -58,3 +58,15 @@ CREATE TABLE IF NOT EXISTS index_stats (
   last_ivf_rebuild_at INTEGER DEFAULT 0,
   updated_at          INTEGER
 );
+
+-- Provenance of the vectors in this project's index. Written by the first
+-- successful embedding batch; read by start_indexing to reject a backend
+-- switch that would mix incompatible vector spaces.
+CREATE TABLE IF NOT EXISTS index_meta (
+  project_path   TEXT PRIMARY KEY,
+  embed_backend  TEXT NOT NULL,
+  embed_model    TEXT NOT NULL,
+  vector_dim     INTEGER NOT NULL,
+  created_at     INTEGER,
+  updated_at     INTEGER
+);

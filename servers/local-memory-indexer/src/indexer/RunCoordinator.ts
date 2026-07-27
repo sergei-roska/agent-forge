@@ -8,7 +8,23 @@ import { scanProject } from './scanner/FileScanner.js';
 import { FingerprintDiffer } from './scanner/FingerprintDiffer.js';
 import { ChunkerDispatcher } from './chunking/ChunkerDispatcher.js';
 import { EmbedConsumer } from './embedding/EmbedConsumer.js';
-import { probeVectorDim, createEmbeddingBackend, probeBackendCapabilities } from './embedding/EmbeddingBackendFactory.js';
+import {
+  probeVectorDim,
+  createEmbeddingBackend,
+  probeBackendCapabilities,
+  resolveBackendChoice,
+  resolveEmbedModelFor,
+  describeBackend,
+  type ResolvedBackend,
+} from './embedding/EmbeddingBackendFactory.js';
+import {
+  gateBackendAgainstIndex,
+  assertPreflightMatchesIndex,
+  readExistingIndexFacts,
+} from './embedding/backendGuard.js';
+import { GraniteEnricher } from './enrichment/GraniteEnricher.js';
+import type { EmbeddingBackend } from './embedding/EmbeddingBackend.js';
+import { IndexMetaRepo } from '../storage/repositories/IndexMetaRepo.js';
 import { IvfRebuild } from './optimization/IvfRebuild.js';
 import { ConcurrencyLock } from './ConcurrencyLock.js';
 import { getConfig } from '../config.js';
@@ -37,6 +53,22 @@ function buildProgressBar(percent: number, width = 20): string {
   const arrow   = hasArrow ? '>' : '';
   const empty   = width - filled - (hasArrow ? 1 : 0);
   return `[${'='.repeat(filled)}${arrow}${' '.repeat(Math.max(0, empty))}] ${Math.round(clamped)}%`;
+}
+
+// ── Backend preflight ─────────────────────────────────────────────────────────
+
+const coordinatorLog = rootLogger.child({ component: 'RunCoordinator' });
+
+/**
+ * A backend that has been proven healthy before the run was reported as started.
+ * Built once in start() and handed to the pipeline so the run never has to
+ * re-select a backend — re-selection is what used to allow a silent switch.
+ */
+interface BackendPreflight {
+  backend: EmbeddingBackend;
+  name: ResolvedBackend;
+  model: string;
+  vectorDim: number;
 }
 
 // ── RunCoordinator ────────────────────────────────────────────────────────────
@@ -71,9 +103,62 @@ export class RunCoordinator {
       };
     }
 
-    const runId  = randomUUID();
     const phases = opts.phases ?? ['discovery', 'embedding'];
 
+    // ── Backend gate + preflight ─────────────────────────────────────────────
+    // Both happen before the run exists, so a rejected backend leaves no lock,
+    // no run row, and no half-started pipeline — and the caller learns why
+    // synchronously instead of discovering a paused run via get_indexing_status.
+    let preflight: BackendPreflight | undefined;
+
+    if (phases.includes('embedding')) {
+      const resolved = resolveBackendChoice(opts.backend);
+
+      let gate;
+      try {
+        // Throws BACKEND_INDEX_MISMATCH when the backend disagrees with the index.
+        gate = await gateBackendAgainstIndex(db, projectPath, resolved, opts.confirm_backend ?? false);
+      } catch (e) {
+        db.close();
+        throw e;
+      }
+
+      if (gate.kind === 'needs_confirmation') {
+        db.close();
+        coordinatorLog.info('start rejected: backend confirmation required', {
+          project_path: projectPath,
+          requested_backend: resolved,
+        });
+        return {
+          run_id:       '',
+          status:       'needs_confirmation',
+          project_path: projectPath,
+          phases,
+          backend:      resolved,
+          embed_model:  gate.requested.model,
+          message:      gate.message,
+          confirmation: gate.details,
+        };
+      }
+
+      try {
+        preflight = await this._preflightBackend(resolved, opts.batch_size);
+        // Re-check with the probed model and dimension, which the pre-start gate
+        // could only guess at. Catches a change within one provider before the
+        // first write touches an already-populated incremental index.
+        await assertPreflightMatchesIndex(db, projectPath, {
+          backend:   preflight.name,
+          model:     preflight.model,
+          vectorDim: preflight.vectorDim,
+        });
+        if (opts.enrich !== false) await this._preflightEnricher();
+      } catch (e) {
+        db.close();
+        throw e;
+      }
+    }
+
+    const runId    = randomUUID();
     const runsRepo = new IndexRunsRepo(db);
     runsRepo.create({
       run_id:               runId,
@@ -83,6 +168,7 @@ export class RunCoordinator {
       started_at:           Date.now(),
       updated_at:           Date.now(),
       schema_version:       SCHEMA_VERSION,
+      ...(preflight ? { backend_used: preflight.name } : {}),
     });
     db.close();
 
@@ -90,7 +176,7 @@ export class RunCoordinator {
     this.runProjectIndex.set(runId, projectPath);
 
     // Fire-and-forget — tools return immediately
-    this._runPipeline(runId, projectPath, phases, opts).catch((err) => {
+    this._runPipeline(runId, projectPath, phases, opts, preflight).catch((err) => {
       const db2 = openDb(projectPath);
       new IndexRunsRepo(db2).update(runId, {
         status:     'error',
@@ -107,7 +193,10 @@ export class RunCoordinator {
       status:       'started',
       project_path: projectPath,
       phases,
-      message:      `Indexing started. Poll with get_indexing_status(run_id: "${runId}").`,
+      ...(preflight ? { backend: preflight.name, embed_model: preflight.model } : {}),
+      message:      preflight
+        ? `Indexing started on ${describeBackend(preflight.name, preflight.model)}. Poll with get_indexing_status(run_id: "${runId}").`
+        : `Indexing started. Poll with get_indexing_status(run_id: "${runId}").`,
     };
   }
 
@@ -218,6 +307,20 @@ export class RunCoordinator {
       };
     }
 
+    // Resume must continue in the index's own vector space, so the backend comes
+    // from recorded provenance rather than being re-decided. Confirmation is
+    // implied: the user already approved this backend when the run was started.
+    const metaDb = openDb(resolvedProject);
+    const recorded = new IndexMetaRepo(metaDb).get(resolvedProject)?.embed_backend;
+    metaDb.close();
+
+    const resumeBackend: ResolvedBackend =
+      recorded === 'ollama' || recorded === 'gemini'
+        ? recorded
+        : run.backend_used === 'ollama' || run.backend_used === 'gemini'
+          ? run.backend_used
+          : resolveBackendChoice();
+
     const startResult = await this.start({
       project_path: resolvedProject,
       phases: ['embedding'],
@@ -225,7 +328,8 @@ export class RunCoordinator {
       max_file_size_kb: 512,
       batch_size: 100,
       enrich: true,
-      backend: 'auto',
+      backend: resumeBackend,
+      confirm_backend: true,
       priority: 'background',
     });
 
@@ -297,10 +401,32 @@ export class RunCoordinator {
     const vectorCount = statsRepo.get(resolvedProject)?.vector_count ?? 0;
     const warnings    = JSON.parse((run.warnings ?? '[]') as string) as string[];
 
+    // Expose what the existing vectors were built with, so a caller can pick a
+    // compatible backend up front instead of learning it from a rejection.
+    const facts = await readExistingIndexFacts(db, resolvedProject);
+    let index_provenance: GetIndexingStatusOutput['index_provenance'];
+    if (facts.meta) {
+      index_provenance = {
+        embed_backend:    facts.meta.embed_backend,
+        embed_model:      facts.meta.embed_model,
+        vector_dim:       facts.meta.vector_dim,
+        unknown:          false,
+        first_indexed_at: new Date(facts.meta.created_at).toISOString(),
+        last_indexed_at:  new Date(facts.meta.updated_at).toISOString(),
+      };
+    } else if (facts.legacyUnknownProvenance) {
+      index_provenance = {
+        embed_backend: 'unknown',
+        embed_model:   'unknown',
+        vector_dim:    facts.vectorDim ?? 0,
+        unknown:       true,
+      };
+    }
+
     db.close();
 
     let backend_capabilities: GetIndexingStatusOutput['backend_capabilities'];
-    if (run.backend_used === 'ollama' || run.backend_used === 'transformers_js' || run.backend_used === 'gemini') {
+    if (run.backend_used === 'ollama' || run.backend_used === 'gemini') {
       if (this.capabilitiesCache.has(run.backend_used)) {
         backend_capabilities = this.capabilitiesCache.get(run.backend_used);
       } else {
@@ -346,6 +472,7 @@ export class RunCoordinator {
       },
       backend_used:   run.backend_used ?? undefined,
       backend_capabilities,
+      index_provenance,
       enrich_enabled: undefined,
       started_at:     run.started_at ? new Date(run.started_at).toISOString() : '',
       updated_at:     run.updated_at ? new Date(run.updated_at).toISOString() : '',
@@ -355,6 +482,60 @@ export class RunCoordinator {
     };
   }
 
+  // ── Backend preflight ──────────────────────────────────────────────────────
+
+  /**
+   * Builds and verifies the backend before the run is reported as started.
+   *
+   * Doing this synchronously is the point: an unavailable backend must reach the
+   * caller as a failed tool call, not as a run that quietly pauses in the
+   * background. Throws IndexerError(EMBEDDING_BACKEND_UNAVAILABLE) and never
+   * substitutes a different backend.
+   */
+  private async _preflightBackend(
+    resolved:  ResolvedBackend,
+    batchSize?: number,
+  ): Promise<BackendPreflight> {
+    const model   = resolveEmbedModelFor(resolved);
+    const backend = await createEmbeddingBackend({ backend: resolved, batchSize });
+    const vectorDim = await probeVectorDim(backend);
+
+    coordinatorLog.info('backend preflight passed', {
+      backend: resolved,
+      model:   backend.model ?? model,
+      vector_dim: vectorDim,
+    });
+
+    return { backend, name: resolved, model: backend.model ?? model, vectorDim };
+  }
+
+  /**
+   * Verifies the enrichment model before the run starts.
+   *
+   * Enrichment failures used to be swallowed per chunk, so a run with Ollama down
+   * completed "successfully" with empty summaries and tags on every chunk. Since
+   * enrich defaults to on, that silent quality loss is refused here instead:
+   * either the model is reachable, or the caller opts out explicitly.
+   */
+  private async _preflightEnricher(): Promise<void> {
+    const cfg = getConfig();
+    const enricher = new GraniteEnricher(cfg.enrichModel, cfg.ollamaBaseUrl);
+
+    if (await enricher.isAvailable()) {
+      coordinatorLog.info('enricher preflight passed', { model: cfg.enrichModel });
+      return;
+    }
+
+    throw new IndexerError(
+      ErrorCode.ENRICHMENT_BACKEND_UNAVAILABLE,
+      `Enrichment model "${cfg.enrichModel}" is unavailable at ${cfg.ollamaBaseUrl}. ` +
+        'Indexing was NOT started, because enrichment is enabled and failing it silently would ' +
+        'produce an index with empty summaries and tags. Either start Ollama with the model pulled ' +
+        `(\`ollama pull ${cfg.enrichModel}\`), or re-invoke start_indexing with enrich=false to index without them.`,
+      { enrich_model: cfg.enrichModel, ollama_url: cfg.ollamaBaseUrl, opt_out: { enrich: false } },
+    );
+  }
+
   // ── Pipeline ───────────────────────────────────────────────────────────────
 
   private async _runPipeline(
@@ -362,6 +543,7 @@ export class RunCoordinator {
     projectPath: string,
     phases:      string[],
     opts:        StartIndexingInput,
+    preflight?:  BackendPreflight,
   ): Promise<void> {
     const db        = openDb(projectPath);
     const runsRepo  = new IndexRunsRepo(db);
@@ -418,11 +600,15 @@ export class RunCoordinator {
         runsRepo.update(runId, { chunks_total_pending: totalPending, updated_at: Date.now() });
         log.info('phase embedding started', { phase: 'embedding', chunks_total_pending: totalPending });
 
-        const consumer = new EmbedConsumer(db, projectPath);
+        // The preflighted backend is handed over directly — the consumer must not
+        // resolve a backend of its own, or a run could change vector space midway.
+        const consumer = new EmbedConsumer(db, projectPath, preflight?.backend);
         this.activeConsumers.set(runId, consumer);
 
         const consumerStats = await consumer.run(runId, {
-          backend:   (opts.backend ?? 'auto') as 'ollama' | 'transformers_js' | 'auto',
+          backend:   preflight?.name ?? resolveBackendChoice(opts.backend),
+          embedModel: preflight?.model,
+          vectorDim: preflight?.vectorDim,
           batchSize: opts.batch_size,
           enrich:    opts.enrich ?? true,
         });
@@ -450,8 +636,9 @@ export class RunCoordinator {
         // ── IVF-PQ rebuild (after writes, never during) ────────────────
         if (!consumerStats.paused && !consumerStats.interrupted) {
           try {
-            const backend   = await createEmbeddingBackend({ backend: opts.backend as 'ollama' | 'transformers_js' | 'auto' | undefined });
-            const vectorDim = await probeVectorDim(backend);
+            // Reuse the run's own dimension — re-resolving a backend here would
+            // reintroduce the very substitution the preflight exists to prevent.
+            const vectorDim = preflight?.vectorDim ?? (await probeVectorDim(await createEmbeddingBackend({ backend: preflight?.name })));
             const table     = await openChunksTable(projectPath, vectorDim);
             const rebuilder = new IvfRebuild(db, projectPath);
             const rebuildResult = await rebuilder.maybeRebuild(table, vectorDim);

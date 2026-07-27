@@ -53,9 +53,35 @@ projects you trust and only with absolute paths you control.
 | `exclude_globs` | string[] | — | Extra globs to exclude beyond built-in defaults. |
 | `max_file_size_kb` | integer | `512` | Skip files larger than this (KB). |
 | `batch_size` | integer | `20` | Phase 2 embedding batch size. |
-| `enrich` | boolean | `true` | Generate chunk summary + tags via LLM before embedding. |
-| `backend` | enum | `"auto"` | Embedding backend: `"ollama"`, `"transformers_js"`, or `"auto"`. |
+| `enrich` | boolean | `true` | Generate chunk summary + tags via LLM before embedding. Requires Ollama; the run is refused if the model is unreachable, so pass `false` to index without it. |
+| `backend` | enum | `"gemini"` | Embedding backend: `"gemini"` or `"ollama"` (`"auto"` is a deprecated alias for `"gemini"`). No automatic fallback — see below. |
+| `confirm_backend` | boolean | `false` | Required (`true`) to run any backend other than `"gemini"`. |
 | `priority` | enum | `"background"` | Embedding queue priority: `"user_focus"`, `"recent"`, or `"background"`. |
+
+#### Backend selection
+
+Embeddings come from Gemini (`gemini-embedding-2`) by default. There is **no fallback chain**:
+
+- If Gemini is unavailable for any reason, `start_indexing` fails immediately with
+  `EMBEDDING_BACKEND_UNAVAILABLE` and nothing is started. It never substitutes a local
+  model, because vectors from a different model are not comparable to the ones already
+  in the index.
+- Ollama (`qwen3-embedding:4b`) must be requested explicitly *and* confirmed:
+  call with `backend: "ollama"`, relay the returned `needs_confirmation` details to the
+  user, then re-invoke with `confirm_backend: true`.
+- Requesting a backend that disagrees with the existing index fails with
+  `BACKEND_INDEX_MISMATCH`. Confirmation does not override this — run
+  `delete_project_index` first, then re-index.
+
+Because indexing is **incremental**, the backend and model that produced a project's
+vectors are recorded in the `index_meta` table, and every subsequent run is validated
+against them — twice: once before starting (backend name), and again after probing the
+live backend (actual model and vector dimension), which catches a change *within* one
+provider such as a different `EMBED_DIMENSION`. Nothing is written until both pass.
+
+Read the current provenance any time via `get_indexing_status` → `index_provenance`
+(`embed_backend`, `embed_model`, `vector_dim`), so a backend can be chosen up front
+rather than learned from a rejection.
 
 ### `get_indexing_status`
 
@@ -94,20 +120,29 @@ Provide at least one of `run_id` or `project_path`.
 
 ## 🤖 Model Stack & Strategy
 
-- **Primary Embedding Model**: `gemini-embedding-2.0` via Google Gemini API (Key loaded from `GEMINI_API_KEY` or `~/.google_api_key`).
-- **Offline / Local Fallback**: `qwen3-embedding:4b` via Ollama.
+- **Embedding Model**: `gemini-embedding-2` via Google Gemini API — always, unless another backend is explicitly requested and confirmed. Key loaded from `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `GOOGLE_API_KEY_FILE`, or `~/.config/agent-forge/gemini.key`.
+- **Opt-in Local Model**: `qwen3-embedding:4b` via Ollama. Not a fallback — see [Backend selection](#backend-selection).
 - **Chunk Enrichment**: `granite4.1:3b` via Ollama.
 
 > [!IMPORTANT]
-> The search server must use the **same embedding model** that produced the index. Vector spaces are model-specific; switching models requires re-indexing.
+> The search server must use the **same embedding model** that produced the index. Vector spaces are model-specific; switching models requires re-indexing. The model that produced each project's index is recorded in `index_meta` and enforced on every run.
+
+> [!WARNING]
+> A Gemini API key is required for the default path. Without one, `start_indexing` fails with `EMBEDDING_BACKEND_UNAVAILABLE` — it does **not** quietly index with a local model instead.
 
 ## 🚀 Installation & Configuration
 
-When using local fallback (Ollama):
+Gemini needs a key. Put it in `~/.config/agent-forge/gemini.key` (first non-comment line, `chmod 600`), or set `GEMINI_API_KEY`. Shared with the search server.
+
+Ollama is needed for chunk enrichment, and for the opt-in local embedding backend:
 ```bash
-ollama pull qwen3-embedding:4b
-ollama pull granite4.1:3b   # optional, for chunk enrichment
+ollama pull granite4.1:3b   # required when enrich=true (the default)
+ollama pull qwen3-embedding:4b   # only for backend="ollama"
 ```
+
+With `enrich=true` (the default), an unreachable enrichment model fails the run with
+`ENRICHMENT_BACKEND_UNAVAILABLE` rather than producing an index with empty summaries
+and tags. Pass `enrich=false` to index without them.
 
 Typical workflow:
 ```
@@ -122,10 +157,11 @@ start_indexing(project_path: "/abs/path/to/project")
 |---|---|---|
 | `LOCAL_VECTOR_SEARCH_DATA_ROOT` | `~/.agent-forge/local-memory-search` | Shared data root (must match the search server). |
 | `LOCAL_VECTOR_SEARCH_DEFAULT_PROJECT` | `process.cwd()` | Default `project_path` when omitted by downstream tools. |
-| `EMBED_BACKEND` | `auto` | Embedding provider (`auto`, `gemini`, `ollama`). |
-| `EMBED_MODEL` | `gemini-embedding-2.0` (with key) / `qwen3-embedding:4b` (offline) | Embedding model selection. |
+| `EMBED_MODEL` | *(per-backend default)* | Model override. Applied only when it names a model of the selected backend, so it can never mislabel the other one. Defaults: `gemini-embedding-2` / `qwen3-embedding:4b`. |
 | `EMBED_DIMENSION` | *(auto)* | Optional vector dimension override for Gemini (e.g. `3072`, `1536`, `768`). |
-| `GEMINI_API_KEY` | *(read from `~/.google_api_key`)* | Google API key for `gemini-embedding-2.0`. |
+| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | — | Google API key. Takes precedence over any key file. |
+| `GOOGLE_API_KEY_FILE` | — | Explicit path to a key file. |
+| *(key file)* | `~/.config/agent-forge/gemini.key` | Default key file, shared with the search server. Legacy `~/.google_api_key` is still read, but last. |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama base URL. |
 | `ENRICH_MODEL` | `granite4.1:3b` | Chunk enrichment model override. |
 | `MAX_FILE_SIZE_KB` | `512` | Default max file size for scanning. |

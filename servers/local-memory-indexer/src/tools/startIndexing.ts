@@ -9,7 +9,10 @@ export function makeStartIndexingTool(coordinator: RunCoordinator): ToolDefiniti
   return {
     name: 'start_indexing',
     description:
-      'Start async indexing: discovery (scan/chunk → SQLite), embedding (vectors → LanceDB). Returns run_id; poll get_indexing_status.',
+      'Start async indexing: discovery (scan/chunk → SQLite), embedding (vectors → LanceDB). Returns run_id; poll get_indexing_status. ' +
+      'Embeds with Gemini by default and never falls back to a local model on its own: if Gemini is unavailable this fails with ' +
+      'EMBEDDING_BACKEND_UNAVAILABLE and nothing is started. Running on Ollama requires backend="ollama" plus confirm_backend=true, ' +
+      'and only for a project whose index is already Ollama-based — ask the user before confirming.',
     inputSchema: startIndexingInputShape,
 
     handler: async (rawArgs) => {
@@ -32,8 +35,20 @@ export function makeStartIndexingTool(coordinator: RunCoordinator): ToolDefiniti
           );
         }
 
+        // Nothing was started. Surfaced as an error envelope on purpose: the agent
+        // must relay this to the user and get an answer, not retry on its own.
+        if (result.status === 'needs_confirmation') {
+          return err(
+            ErrorCode.BACKEND_CONFIRMATION_REQUIRED,
+            `Indexing NOT started for "${args.project_path}". ${result.message}`,
+            { ...result.confirmation, status: 'needs_confirmation' },
+          );
+        }
+
         return ok(
-          `Indexing started for "${args.project_path}" — phases: [${result.phases.join(', ')}]. Poll with get_indexing_status(run_id: "${result.run_id}").`,
+          `Indexing started for "${args.project_path}" on ${result.backend ?? 'the configured backend'}` +
+            `${result.embed_model ? ` (${result.embed_model})` : ''} — phases: [${result.phases.join(', ')}]. ` +
+            `Poll with get_indexing_status(run_id: "${result.run_id}").`,
           result,
         );
       } catch (e) {

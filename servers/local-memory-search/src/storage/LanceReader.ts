@@ -151,6 +151,24 @@ export class LanceReader {
   }
 
   /**
+   * Dimension of the stored vectors, read from the Arrow schema.
+   *
+   * Fixed when the table is created, so it identifies the embedding model even
+   * for indexes that carry no recorded provenance, and it is what a query vector
+   * must match to be comparable at all.
+   */
+  async vectorDim(): Promise<number | undefined> {
+    try {
+      const schema = await this.table.schema();
+      const field = schema.fields.find((f) => f.name === 'vector');
+      const listSize = (field?.type as { listSize?: number } | undefined)?.listSize;
+      return typeof listSize === 'number' ? listSize : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * Vector ANN search. When `bruteForce` is true, bypasses the IVF index
    * (Spec 08.2 §5.1 brute-force fallback). Returns hits in rank order.
    */

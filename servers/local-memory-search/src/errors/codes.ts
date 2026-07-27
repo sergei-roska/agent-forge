@@ -32,6 +32,13 @@ export const Warn = {
   indexEmpty:             'index_empty: run start_indexing to populate',
   embeddingUnavailable:   'embedding_unavailable: query_vectorization_failed. Semantic search disabled.',
   ftsIndexMissing:        'fts_index_missing: fallback_to_sqlite_like. Performance degraded.',
+  /** Nothing identifies the encoder that built this index, so the semantic leg is skipped. */
+  provenanceUnknown:      'index_provenance_unknown: cannot determine which embedding model built this index. ' +
+                          'Semantic search disabled — re-run start_indexing to record it. Keyword-only results.',
+  /** The encoder was inferred from the vector dimension rather than read from index_meta. */
+  provenanceInferred:     (desc: string) =>
+    `index_provenance_inferred: no index_meta record; encoder inferred from vector dimension as ${desc}. ` +
+    'Re-run start_indexing to record it explicitly.',
   rerankUnavailable:      'rerank_unavailable: falling back to RRF order',
   schemaMismatch:         (pct: number, found: string) =>
     `schema_version_mismatch: ${pct}% of vectors excluded (version '${found}' found). Re-run start_indexing to refresh.`,

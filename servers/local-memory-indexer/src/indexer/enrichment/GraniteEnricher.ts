@@ -82,6 +82,15 @@ export class GraniteEnricher {
     return { summary, tags, enriched_text };
   }
 
+  /**
+   * Whether the enrichment model can actually be reached. Used to preflight a run
+   * before it starts, so a missing model surfaces as a refusal instead of an index
+   * full of empty summaries.
+   */
+  async isAvailable(): Promise<boolean> {
+    return this.checkAvailable();
+  }
+
   private async checkAvailable(): Promise<boolean> {
     if (this.modelAvailable !== null) return this.modelAvailable;
 

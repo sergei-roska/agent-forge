@@ -7,6 +7,13 @@ export const ErrorCode = {
   PROJECT_PATH_REQUIRED: 'PROJECT_PATH_REQUIRED',
   RUN_NOT_FOUND: 'RUN_NOT_FOUND',
   PATH_TRAVERSAL: 'PATH_TRAVERSAL',
+  /** Requested backend differs from the one the existing index was built with.
+   *  Unrecoverable without delete_project_index — vector spaces cannot be mixed. */
+  BACKEND_INDEX_MISMATCH: 'BACKEND_INDEX_MISMATCH',
+  /** A non-default backend was requested without confirm_backend=true. */
+  BACKEND_CONFIRMATION_REQUIRED: 'BACKEND_CONFIRMATION_REQUIRED',
+  /** enrich=true but the enrichment model is unreachable. */
+  ENRICHMENT_BACKEND_UNAVAILABLE: 'ENRICHMENT_BACKEND_UNAVAILABLE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

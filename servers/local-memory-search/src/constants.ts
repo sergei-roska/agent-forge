@@ -13,7 +13,34 @@ export const CONTRACT_VERSION = '1.0';
 export const CHUNKS_TABLE = 'chunks';
 
 // ── Embedding / enrichment models (shared local stack) ───────────────────────
-export const DEFAULT_EMBED_MODEL = 'qwen3-embedding:4b';
+
+/**
+ * Backend assumed when an index carries no provenance and its dimension gives no
+ * clue. The query MUST be encoded by whatever produced the index, so this is only
+ * a starting point — never a fallback the pipeline silently lands on.
+ */
+export const DEFAULT_BACKEND = 'gemini' as const;
+
+export const DEFAULT_GEMINI_EMBED_MODEL = 'gemini-embedding-2';
+export const DEFAULT_OLLAMA_EMBED_MODEL = 'qwen3-embedding:4b';
+
+/** Nominal dimensions of the two supported models. */
+export const NOMINAL_VECTOR_DIMS: Record<string, number> = {
+  [DEFAULT_GEMINI_EMBED_MODEL]: 3072,
+  [DEFAULT_OLLAMA_EMBED_MODEL]: 2560,
+};
+
+/**
+ * Reverse lookup for indexes written before the indexer recorded provenance:
+ * the LanceDB vector dimension is fixed at table creation, so it identifies the
+ * model that produced it. Inference is always re-verified against the dimension
+ * of the vector actually produced.
+ */
+export const BACKEND_BY_VECTOR_DIM: Record<number, { backend: 'gemini' | 'ollama'; model: string }> = {
+  3072: { backend: 'gemini', model: DEFAULT_GEMINI_EMBED_MODEL },
+  2560: { backend: 'ollama', model: DEFAULT_OLLAMA_EMBED_MODEL },
+};
+
 export const DEFAULT_RERANK_MODEL = 'granite4.1:3b';
 
 // ── RRF fusion defaults (Spec 08.2 §2.3 step 3) ──────────────────────────────

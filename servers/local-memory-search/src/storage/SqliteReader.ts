@@ -69,6 +69,13 @@ export interface SqliteHit {
   rawScore: number;
 }
 
+/** What produced the project's vectors, as recorded by the indexer. */
+export interface IndexProvenanceRow {
+  embed_backend: string;
+  embed_model: string;
+  vector_dim: number;
+}
+
 export interface IndexStatsSnapshot {
   vector_count: number;
   last_ivf_rebuild_at: number;
@@ -198,6 +205,28 @@ export class SqliteReader {
       )
       .get(projectPath, filePath) as { mtime_ns: number | null } | undefined;
     return r?.mtime_ns ?? null;
+  }
+
+  /**
+   * The backend/model that produced this project's vectors, written by the
+   * indexer into `index_meta`.
+   *
+   * This is how the query side learns which encoder to use: the index declares
+   * it, rather than the searcher guessing from its own configuration. Returns
+   * null when the table is absent (index written by a pre-`index_meta` indexer)
+   * or holds no row for the project.
+   */
+  indexProvenance(projectPath: string): IndexProvenanceRow | null {
+    try {
+      const row = this.getStmt('indexProvenance',
+          `SELECT embed_backend, embed_model, vector_dim FROM index_meta WHERE project_path = ?`,
+        )
+        .get(projectPath) as IndexProvenanceRow | undefined;
+      return row ?? null;
+    } catch {
+      // No index_meta table — older index. Caller infers from the vector dimension.
+      return null;
+    }
   }
 
   /** Aggregate index statistics for index_status / doctor_index / health_check. */

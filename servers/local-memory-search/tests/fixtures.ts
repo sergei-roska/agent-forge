@@ -82,6 +82,9 @@ export function seedSqlite(
       retry_count INTEGER, last_indexed_at INTEGER, schema_version TEXT, UNIQUE(project_path, file_path));
     CREATE TABLE index_stats (
       project_path TEXT PRIMARY KEY, vector_count INTEGER, last_ivf_rebuild_at INTEGER, updated_at INTEGER);
+    CREATE TABLE index_meta (
+      project_path TEXT PRIMARY KEY, embed_backend TEXT NOT NULL, embed_model TEXT NOT NULL,
+      vector_dim INTEGER NOT NULL, created_at INTEGER, updated_at INTEGER);
   `);
 
   const now = Date.now();
@@ -107,6 +110,13 @@ export function seedSqlite(
 
   db.prepare(`INSERT INTO index_stats (project_path, vector_count, last_ivf_rebuild_at, updated_at) VALUES (?, ?, 0, ?)`)
     .run(projectPath, vectorCount ?? chunks.length, now);
+
+  // Provenance, as a real indexer would record it. Without it the search pipeline
+  // cannot know which encoder built the index and skips the semantic leg.
+  db.prepare(
+    `INSERT INTO index_meta (project_path, embed_backend, embed_model, vector_dim, created_at, updated_at)
+     VALUES (?, 'ollama', 'qwen3-embedding:4b', ?, ?, ?)`,
+  ).run(projectPath, VECTOR_DIM, now, now);
   db.close();
 }
 

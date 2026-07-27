@@ -21,7 +21,7 @@ describe('SQLite migrations', () => {
     return openDb(projectPath);
   }
 
-  it('creates all four tables on a fresh database', () => {
+  it('creates all core tables on a fresh database', () => {
     const db = freshDb(tmpDir());
     const tables = (db.prepare(
       `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != '_migrations' ORDER BY name`,
@@ -31,6 +31,18 @@ describe('SQLite migrations', () => {
     expect(tables).toContain('file_fingerprints');
     expect(tables).toContain('chunks_queue');
     expect(tables).toContain('index_stats');
+    expect(tables).toContain('index_meta');
+    db.close();
+  });
+
+  it('index_meta records the backend provenance of the index', () => {
+    const db = freshDb(tmpDir());
+    const cols = (db.prepare(`PRAGMA table_info(index_meta)`).all() as { name: string }[]).map((r) => r.name);
+
+    expect(cols).toContain('project_path');
+    expect(cols).toContain('embed_backend');
+    expect(cols).toContain('embed_model');
+    expect(cols).toContain('vector_dim');
     db.close();
   });
 

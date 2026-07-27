@@ -26,12 +26,27 @@ export interface IndexingProgress {
 }
 
 export interface BackendCapabilitiesOutput {
-  name: 'ollama' | 'transformers_js' | 'gemini';
+  name: 'ollama' | 'gemini';
   model: string;
   gpu_accelerated: boolean;
   max_batch_size: number;
   dimensions: number;
   estimated_throughput: string;
+}
+
+/**
+ * What the project's existing vectors were produced by. Since indexing is
+ * incremental, this is what any further run must match — read it before choosing
+ * a backend rather than guessing.
+ */
+export interface IndexProvenanceOutput {
+  embed_backend: string;
+  embed_model: string;
+  vector_dim: number;
+  /** True when vectors exist but no backend was recorded (index predates tracking). */
+  unknown: boolean;
+  first_indexed_at?: string;
+  last_indexed_at?: string;
 }
 
 export interface GetIndexingStatusOutput {
@@ -42,6 +57,8 @@ export interface GetIndexingStatusOutput {
   progress: IndexingProgress;
   backend_used?: string;
   backend_capabilities?: BackendCapabilitiesOutput;
+  /** Backend/model the existing index is bound to; absent when nothing is indexed yet. */
+  index_provenance?: IndexProvenanceOutput;
   enrich_enabled?: boolean;
   started_at: string;
   updated_at: string;

@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { SCHEMA_VERSION, DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL } from './constants.js';
+import { SCHEMA_VERSION, DEFAULT_RERANK_MODEL } from './constants.js';
 
 import { resolveGoogleApiKey } from './embedding/googleApiKey.js';
 
@@ -9,9 +9,12 @@ export interface SearchConfig {
   dataRoot: string;
   defaultProjectPath: string;
   ollamaBaseUrl: string;
-  /** Embedding model — must match the model the indexer embedded with. */
-  embedModel: string;
-  embedBackend?: string;
+  /**
+   * EMBED_MODEL override, or undefined. Not defaulted: the model is dictated by
+   * the index's own provenance, not by configuration — a config-level default
+   * would only be a way to disagree with the index.
+   */
+  embedModel?: string;
   embedDimension?: number;
   geminiApiKey?: string;
   /** LLM used for optional query-time re-ranking. */
@@ -29,8 +32,7 @@ export function getConfig(): SearchConfig {
       process.env['LOCAL_VECTOR_SEARCH_DEFAULT_PROJECT'] ?? process.cwd(),
     ),
     ollamaBaseUrl: process.env['OLLAMA_BASE_URL'] ?? 'http://127.0.0.1:11434',
-    embedModel: process.env['EMBED_MODEL'] ?? DEFAULT_EMBED_MODEL,
-    embedBackend: process.env['EMBED_BACKEND'] ?? process.env['EMBED_PROVIDER'],
+    embedModel: process.env['EMBED_MODEL'],
     embedDimension: process.env['EMBED_DIMENSION'] ? Number(process.env['EMBED_DIMENSION']) : undefined,
     geminiApiKey: resolveGoogleApiKey(),
     rerankModel: process.env['RERANK_MODEL'] ?? DEFAULT_RERANK_MODEL,

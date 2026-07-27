@@ -9,7 +9,9 @@ export function makeGetIndexingStatusTool(coordinator: RunCoordinator): ToolDefi
   return {
     name: 'get_indexing_status',
     description:
-      'Poll run progress: phase, status, ETA, chunk/file counts, warnings. Pass run_id or project_path (latest run).',
+      'Poll run progress: phase, status, ETA, chunk/file counts, warnings. Pass run_id or project_path (latest run). ' +
+      'Also returns index_provenance — the backend/model/dimension the project\'s existing vectors were built with. ' +
+      'Indexing is incremental, so read it before choosing a backend: any run must match it or it will be rejected.',
     inputSchema: getIndexingStatusInputShape,
 
     handler: async (rawArgs) => {

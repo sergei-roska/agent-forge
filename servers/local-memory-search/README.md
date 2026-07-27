@@ -149,18 +149,39 @@ The `filters` object is strictly validated. The supported keys (all optional) ar
 
 ## 🤖 Model Stack & Strategy
 
-- **Primary Query Embedding Model**: `gemini-embedding-2.0` via Google Gemini API (must match indexer).
-- **Offline / Local Fallback**: `qwen3-embedding:4b` via Ollama.
-- **Query-Time Re-ranking**: `granite4.1:3b`.
+- **Query Embedding Model**: whatever produced the index — `gemini-embedding-2` (Google Gemini API) or `qwen3-embedding:4b` (Ollama). Not a configuration choice; see below.
+- **Query-Time Re-ranking**: `granite4.1:3b` via Ollama.
 
 > [!IMPORTANT]
-> The search server must use the **same embedding model** that produced the index. Vector spaces are model-specific.
+> The query MUST be encoded with the same model that produced the index — vector spaces are model-specific. This is enforced, not assumed.
+
+### How the query encoder is chosen
+
+The index declares it. The indexer records the backend, model and dimension it used
+in the `index_meta` table of the shared SQLite state DB, and the search server reads
+that row before encoding a query. There is **no fallback chain**:
+
+- Provenance says `gemini` → the query is encoded by Gemini, and if Gemini is
+  unreachable the semantic leg is dropped with an `embedding_unavailable` warning
+  and results come back keyword-only. It never silently substitutes a local model.
+- Provenance says `ollama` → the query is encoded by Ollama, even though Gemini is
+  the indexer's default.
+- No `index_meta` row (index built before provenance tracking) → the encoder is
+  inferred from the LanceDB vector dimension (3072 → Gemini, 2560 → Ollama) and an
+  `index_provenance_inferred` warning is returned. Re-run `start_indexing` to
+  record it properly.
+- Neither available → the semantic leg is skipped with `index_provenance_unknown`
+  rather than guessing an encoder.
+
+Every produced query vector is checked against the index's dimension; a mismatch
+fails the semantic leg instead of returning meaningless nearest neighbours.
 
 ## 🚀 Installation & Configuration
 
-When using local fallback (Ollama):
+Ollama is needed for query-time re-ranking, and for querying an Ollama-built index:
 ```bash
-ollama pull qwen3-embedding:4b
+ollama pull granite4.1:3b        # re-ranker
+ollama pull qwen3-embedding:4b   # only for Ollama-built indexes
 ```
 
 Index a project first via **`local-memory-indexer`**, then query here.
@@ -171,10 +192,10 @@ Index a project first via **`local-memory-indexer`**, then query here.
 |---|---|---|
 | `LOCAL_VECTOR_SEARCH_DATA_ROOT` | `~/.agent-forge/local-memory-search` | Shared data root (must match the indexer). |
 | `LOCAL_VECTOR_SEARCH_DEFAULT_PROJECT` | `process.cwd()` | Default `project_path` when omitted. |
-| `EMBED_BACKEND` | `auto` | Embedding provider (`auto`, `gemini`, `ollama`). |
-| `EMBED_MODEL` | `gemini-embedding-2.0` (with key) / `qwen3-embedding:4b` (offline) | Query embedding model. |
-| `EMBED_DIMENSION` | *(auto)* | Optional vector dimension override for Gemini (must match indexer). |
-| `GEMINI_API_KEY` | *(read from `~/.google_api_key`)* | Google API key for `gemini-embedding-2.0`. |
+| `EMBED_DIMENSION` | *(from the index)* | Gemini output dimension. Normally unnecessary — the index's own dimension is used. |
+| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | — | Google API key. Takes precedence over any key file. |
+| `GOOGLE_API_KEY_FILE` | — | Explicit path to a key file. |
+| *(key file)* | `~/.config/agent-forge/gemini.key` | Default key file, shared with the indexer. Legacy `~/.google_api_key` is still read, but last. |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama base URL. |
 | `RERANK_MODEL` | `granite4.1:3b` | LLM re-ranker for `retrieve_context_pack`. |
 

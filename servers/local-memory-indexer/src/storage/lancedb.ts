@@ -15,11 +15,12 @@ import { lanceDbDir } from './paths.js';
 import { IndexerError, ErrorCode } from '../errors/codes.js';
 
 /**
- * Default vector dimension. qwen3-embedding:4b → 2560, qwen3-embedding:8b → 4096, Xenova/multilingual-e5-large → 1024.
- * Always resolved at runtime via probeVectorDim() before the first LanceDB write.
+ * Last-resort vector dimension, matching the default backend (gemini-embedding-2 → 3072;
+ * qwen3-embedding:4b would be 2560). Always resolved at runtime via probeVectorDim()
+ * before the first LanceDB write, so this only applies to a bare openChunksTable() call.
  * Override with env var VECTOR_DIM if needed.
  */
-export const DEFAULT_VECTOR_DIM = Number(process.env['VECTOR_DIM'] ?? 2560);
+export const DEFAULT_VECTOR_DIM = Number(process.env['VECTOR_DIM'] ?? 3072);
 
 export const CHUNKS_TABLE = 'chunks';
 
@@ -66,6 +67,44 @@ export async function openChunksTable(
   }
 
   return conn.createEmptyTable(CHUNKS_TABLE, buildChunksSchema(vectorDim), { existOk: true });
+}
+
+export interface ExistingChunksTableInfo {
+  /** Vector dimension the table was created with — fixed for the table's lifetime. */
+  vectorDim: number | undefined;
+  rowCount: number;
+}
+
+/**
+ * Inspects an existing `chunks` table without creating one.
+ *
+ * The vector dimension is baked into the Arrow schema at creation time, so it is
+ * the one reliable provenance signal for indexes written before `index_meta`
+ * existed. Returns undefined dim / zero rows when there is no table yet.
+ */
+export async function readExistingChunksTable(
+  projectPath: string,
+): Promise<ExistingChunksTableInfo> {
+  const dir = lanceDbDir(projectPath);
+  if (!fs.existsSync(dir)) return { vectorDim: undefined, rowCount: 0 };
+
+  try {
+    const conn = await lancedb.connect(dir);
+    const tableNames = await conn.tableNames();
+    if (!tableNames.includes(CHUNKS_TABLE)) return { vectorDim: undefined, rowCount: 0 };
+
+    const tbl      = await conn.openTable(CHUNKS_TABLE);
+    const schema   = await tbl.schema();
+    const rowCount = await tbl.countRows();
+
+    const vectorField = schema.fields.find((f) => f.name === 'vector');
+    const listSize    = (vectorField?.type as { listSize?: number } | undefined)?.listSize;
+
+    return { vectorDim: typeof listSize === 'number' ? listSize : undefined, rowCount };
+  } catch {
+    // An unreadable table must not block the caller's own error reporting.
+    return { vectorDim: undefined, rowCount: 0 };
+  }
 }
 
 /**

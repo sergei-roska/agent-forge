@@ -6,11 +6,30 @@ export const MIN_COMPATIBLE_SCHEMA_VERSION = '1.0';
 /** Field name used in both SQLite chunks_queue and LanceDB chunks table. */
 export const SCHEMA_VERSION_FIELD = 'schema_version';
 
-export const DEFAULT_EMBED_MODEL = 'qwen3-embedding:4b';
+/**
+ * Backend used when the caller does not name one explicitly.
+ * Gemini is the only backend an agent may select implicitly — every other
+ * backend requires an explicit `backend` argument plus confirmation, because
+ * switching backends changes the vector space of the whole index.
+ */
+export const DEFAULT_BACKEND = 'gemini' as const;
+
+/** Per-backend default embedding models. A single shared default cannot work:
+ *  the model name is backend-specific and mixing them silently mislabels the index. */
+export const DEFAULT_OLLAMA_EMBED_MODEL = 'qwen3-embedding:4b';
+export const DEFAULT_GEMINI_EMBED_MODEL = 'gemini-embedding-2';
+
 export const DEFAULT_ENRICH_MODEL = 'granite4.1:3b';
 
+/** Nominal vector dimensions per model, used to describe a backend before any
+ *  network call (confirmation prompts, mismatch reports). Advisory only —
+ *  the authoritative dimension always comes from probeVectorDim(). */
+export const NOMINAL_VECTOR_DIMS: Record<string, number> = {
+  'gemini-embedding-2': 3072,
+  'qwen3-embedding:4b': 2560,
+};
+
 export const DEFAULT_BATCH_SIZE_OLLAMA = 20;
-export const DEFAULT_BATCH_SIZE_TRANSFORMERS = 25;
 export const DEFAULT_BATCH_SIZE_GEMINI = 50;
 
 export const DEFAULT_MAX_FILE_SIZE_KB = 512;

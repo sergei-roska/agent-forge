@@ -12,7 +12,7 @@ export class OllamaBackend implements EmbeddingBackend {
   readonly batchSize: number;
 
   constructor(
-    private readonly model: string,
+    readonly model: string,
     private readonly baseUrl: string,
     batchSize?: number,
   ) {

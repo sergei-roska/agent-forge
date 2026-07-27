@@ -2,6 +2,11 @@ import { LanceReader, type RawHit } from '../storage/LanceReader.js';
 import { SqliteReader } from '../storage/SqliteReader.js';
 import { buildWherePredicate } from '../storage/filters.js';
 import { QueryEmbedder, type EmbedderBackend } from '../embedding/QueryEmbedder.js';
+import {
+  resolveEmbedRequirement,
+  describeRequirement,
+  type EmbedRequirement,
+} from '../embedding/requirement.js';
 import { normalizeQuery } from './normalize.js';
 import { fuseRrf } from './rrf.js';
 import { applyRecencyBoost } from './recency.js';
@@ -48,7 +53,10 @@ export interface RetrieveOutcome {
  */
 /** Minimal embedder contract — lets tests inject a deterministic encoder. */
 export interface QueryEmbedderLike {
-  embed(query: string): Promise<{ vector: number[]; backend: EmbedderBackend }>;
+  embed(
+    query: string,
+    requirement?: EmbedRequirement,
+  ): Promise<{ vector: number[]; backend: EmbedderBackend }>;
   probe(): Promise<{ available: boolean; backend?: EmbedderBackend }>;
 }
 
@@ -234,7 +242,23 @@ export class SearchEngine {
 
     const runVector = async () => {
       try {
-        const { vector } = await this.embedder.embed(normalized.semantic);
+        // Ask the index which encoder built it, rather than assuming. Without an
+        // answer the semantic leg is skipped — a guessed encoder would return
+        // results that look fine and mean nothing.
+        const requirement = resolveEmbedRequirement(
+          sqlite?.indexProvenance(params.projectPath) ?? null,
+          await lance.vectorDim(),
+        );
+        if (!requirement) {
+          warnings.push(Warn.provenanceUnknown);
+          effectiveAlpha = 0;
+          return;
+        }
+        if (requirement.source === 'inferred_from_dimension') {
+          warnings.push(Warn.provenanceInferred(describeRequirement(requirement)));
+        }
+
+        const { vector } = await this.embedder.embed(normalized.semantic, requirement);
         vectorHits = await this.vectorWithFallback(lance, vector, where, topK, warnings);
         vectorRan = true;
       } catch (e) {

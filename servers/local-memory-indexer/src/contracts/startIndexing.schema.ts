@@ -33,9 +33,22 @@ export const startIndexingInputShape = {
     .default(true)
     .describe('Generate chunk summary + tags via LLM before embedding.'),
   backend: z
-    .enum(['ollama', 'transformers_js', 'gemini', 'auto'])
-    .default('auto')
-    .describe('Embedding backend: gemini | ollama | transformers_js | auto.'),
+    .enum(['gemini', 'ollama', 'auto'])
+    .default('gemini')
+    .describe(
+      'Embedding backend. Defaults to "gemini" and there is NO automatic fallback: if Gemini is unavailable ' +
+      'the run fails with EMBEDDING_BACKEND_UNAVAILABLE instead of quietly using a local model. ' +
+      'Pass "ollama" only when the user explicitly asked for the local model — it additionally requires ' +
+      'confirm_backend=true. "auto" is a deprecated alias for "gemini".',
+    ),
+  confirm_backend: z
+    .boolean()
+    .default(false)
+    .describe(
+      'Required (true) to run any backend other than gemini. Do NOT set this on your own initiative: ' +
+      'call without it first, show the returned needs_confirmation details to the user, and only re-invoke ' +
+      'with confirm_backend=true after they agree.',
+    ),
   priority: z
     .enum(['user_focus', 'recent', 'background'])
     .default('background')
@@ -47,13 +60,21 @@ export type StartIndexingInput = z.infer<typeof StartIndexingInputSchema>;
 
 export interface StartIndexingOutput {
   run_id: string;
-  status: 'started' | 'already_running';
+  status: 'started' | 'already_running' | 'needs_confirmation';
   project_path: string;
   phases: string[];
   message: string;
   /** Present when status = 'already_running' */
   lock_owner?: string;
   lock_age_seconds?: number;
+  /** Backend/model the run uses (or would use, when awaiting confirmation). */
+  backend?: string;
+  embed_model?: string;
+  /**
+   * Present when status = 'needs_confirmation'. Nothing was started; describes the
+   * requested backend and the existing index so the user can be asked.
+   */
+  confirmation?: Record<string, unknown>;
 }
 
 /** Plain JSON Schema for §4.1 — used for MCP manifest / documentation. */
@@ -69,7 +90,8 @@ export const START_INDEXING_JSON_SCHEMA = {
     max_file_size_kb: { type: 'integer', default: 512, description: 'Skip files larger than this (KB).' },
     batch_size:       { type: 'integer', default: 20, description: 'Phase 2 embedding batch size.' },
     enrich:           { type: 'boolean', default: true, description: 'Generate chunk summary + tags via LLM before embedding.' },
-    backend:          { type: 'string', enum: ['gemini', 'ollama', 'transformers_js', 'auto'], default: 'auto', description: 'Embedding backend: gemini | ollama | transformers_js | auto.' },
+    backend:          { type: 'string', enum: ['gemini', 'ollama', 'auto'], default: 'gemini', description: 'Embedding backend. Defaults to gemini with no automatic fallback; "ollama" requires confirm_backend=true. "auto" is a deprecated alias for gemini.' },
+    confirm_backend:  { type: 'boolean', default: false, description: 'Required (true) to run a backend other than gemini. Only set after the user agreed to the returned needs_confirmation details.' },
     priority:         { type: 'string', enum: ['user_focus', 'recent', 'background'], default: 'background', description: 'Embedding queue priority: user_focus | recent | background.' },
   },
 } as const;

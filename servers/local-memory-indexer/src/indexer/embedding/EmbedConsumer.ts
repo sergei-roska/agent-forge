@@ -5,8 +5,9 @@ import { IndexRunsRepo } from '../../storage/repositories/IndexRunsRepo.js';
 import { IndexStatsRepo } from '../../storage/repositories/IndexStatsRepo.js';
 import { FingerprintsRepo } from '../../storage/repositories/FingerprintsRepo.js';
 import { openChunksTable } from '../../storage/lancedb.js';
-import { probeVectorDim, type BackendOption } from './EmbeddingBackendFactory.js';
+import { probeVectorDim, resolveEmbedModelFor, type BackendOption } from './EmbeddingBackendFactory.js';
 import { createEmbeddingBackend } from './EmbeddingBackendFactory.js';
+import { recordIndexProvenance } from './backendGuard.js';
 import { GraniteEnricher } from '../enrichment/GraniteEnricher.js';
 import type { EmbeddingBackend } from './EmbeddingBackend.js';
 import { SCHEMA_VERSION } from '../../constants.js';
@@ -65,6 +66,10 @@ function buildRecord(
 
 export interface ConsumerOptions {
   backend?: BackendOption;
+  /** Model of the preflighted backend, recorded as index provenance. */
+  embedModel?: string;
+  /** Vector dimension already probed during preflight — avoids a second probe call. */
+  vectorDim?: number;
   batchSize?: number;
   enrich?: boolean;
 }
@@ -73,7 +78,7 @@ export interface ConsumerStats {
   chunks_embedded: number;
   chunks_errored: number;
   batches_processed: number;
-  backend_used: 'ollama' | 'transformers_js' | 'gemini';
+  backend_used: 'ollama' | 'gemini';
   paused: boolean;
   interrupted: boolean;
 }
@@ -159,8 +164,10 @@ export class EmbedConsumer {
     this.activeBackend = backend;
     result.backend_used = backend.name;
 
-    const vectorDim = await probeVectorDim(backend);
+    const vectorDim = opts.vectorDim ?? (await probeVectorDim(backend));
     const batchSize = opts.batchSize ?? backend.batchSize;
+    const embedModel =
+      backend.model ?? opts.embedModel ?? resolveEmbedModelFor(backend.name, cfg);
 
     // Open LanceDB table (create with correct dims if new)
     let table: lancedb.Table;
@@ -189,6 +196,8 @@ export class EmbedConsumer {
     // ── Main loop ────────────────────────────────────────────────────────────
     const maxConsecutiveErrors = 3;
     let consecutiveErrors = 0;
+    /** Chunks that came back without summary/tags despite enrichment being enabled. */
+    let enrichMisses = 0;
 
     while (true) {
       if (this.pauseRequested) {
@@ -210,9 +219,16 @@ export class EmbedConsumer {
 
       try {
         const enrichResults = await this.enrichBatch(batch, enricher, cfg.enrichConcurrency);
+        if (enricher) enrichMisses += enrichResults.filter((r) => r === null).length;
         const vectors       = await this.embedBatch(batch, enrichResults, backend, { timeoutMs: 60_000 });
         await this.upsertBatch(table, batch, vectors, enrichResults);
         this.markEmbedded(batch, result.chunks_embedded);
+
+        // Record what produced these vectors as soon as any land, so a run that
+        // is later interrupted still leaves the index's provenance known.
+        if (result.chunks_embedded === 0) {
+          recordIndexProvenance(this.db, this.projectPath, backend.name, embedModel, vectorDim);
+        }
 
         result.chunks_embedded    += batch.length;
         result.batches_processed  += 1;
@@ -273,25 +289,39 @@ export class EmbedConsumer {
 
         log.warn('batch failed', { consecutive: consecutiveErrors, max: maxConsecutiveErrors, error: errorMsg });
 
-        // Too many consecutive failures → attempt backend re-selection
+        // Too many consecutive failures → stop. Never switch backends here:
+        // the index is bound to one vector space, so finishing the run on a
+        // different model would silently corrupt it. The run stops with the real
+        // reason and the caller decides what to do.
         if (consecutiveErrors >= maxConsecutiveErrors) {
-          log.warn('max consecutive errors reached, attempting backend re-selection via auto');
-          try {
-            backend = await createEmbeddingBackend({ backend: 'auto' });
-            this.activeBackend = backend;
-            result.backend_used = backend.name;
-            consecutiveErrors = 0;
-            log.info('backend re-selected', { new_backend: backend.name });
-          } catch (fallbackErr) {
-            const fbMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
-            log.error('backend re-selection failed, interrupting run', { error: fbMsg });
-            this.runs.update(runId, { status: 'interrupted', error: fbMsg, updated_at: Date.now() });
-            result.interrupted = true;
-            this.resolvePauseWaiters();
-            return result;
-          }
+          const stopMsg =
+            `Embedding stopped after ${consecutiveErrors} consecutive failed batches on backend ` +
+            `"${backend.name}" (model "${embedModel}"). Last error: ${errorMsg}. ` +
+            'No other backend was substituted — that would mix incompatible vector spaces. ' +
+            'Fix the backend and resume this run, or start a new run once it is healthy.';
+          log.error('max consecutive errors reached, interrupting run', {
+            backend: backend.name,
+            consecutive: consecutiveErrors,
+            error: errorMsg,
+          });
+          this.runs.update(runId, { status: 'interrupted', error: stopMsg, updated_at: Date.now() });
+          result.interrupted = true;
+          this.resolvePauseWaiters();
+          return result;
         }
       }
+    }
+
+    // Enrichment is preflighted before the run, so misses here mean it degraded
+    // partway through. Surface it as a warning rather than letting the run look clean.
+    if (enrichMisses > 0) {
+      const warning =
+        `enrichment produced no summary/tags for ${enrichMisses} chunk(s) — those chunks were embedded from raw text only ` +
+        `(model "${cfg.enrichModel}" at ${cfg.ollamaBaseUrl})`;
+      log.warn('enrichment degraded during run', { enrich_misses: enrichMisses, model: cfg.enrichModel });
+      const warnings = JSON.parse((this.runs.getById(runId)?.warnings ?? '[]') as string) as string[];
+      warnings.push(warning);
+      this.runs.update(runId, { warnings: JSON.stringify(warnings), updated_at: Date.now() });
     }
 
     if (!result.interrupted && !result.paused) {

@@ -1,6 +1,6 @@
 {
   "name": "@local-memory/indexer",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -20,7 +20,6 @@
     "@modelcontextprotocol/sdk": "latest",
     "@lancedb/lancedb": "^0.30.0",
     "apache-arrow": "^18.1.0",
-    "@huggingface/transformers": "^4.2.0",
     "better-sqlite3": "^12.10.0",
     "typescript": "^6.0.3"
   }
