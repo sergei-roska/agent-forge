@@ -77,10 +77,13 @@ export class QueryEmbedder {
     const apiKey = cfg.geminiApiKey;
     if (!apiKey) return null;
 
-    const model =
+    let model =
       cfg.embedModel.startsWith('gemini') || cfg.embedModel.startsWith('text-embedding')
         ? cfg.embedModel
-        : 'gemini-embedding-2.0';
+        : 'gemini-embedding-2';
+    if (model === 'gemini-embedding-2.0' || model === 'models/gemini-embedding-2.0') {
+      model = 'gemini-embedding-2';
+    }
     const normalizedModel = model.startsWith('models/') ? model.slice(7) : model;
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${normalizedModel}:embedContent`;

@@ -33,9 +33,9 @@ export const startIndexingInputShape = {
     .default(true)
     .describe('Generate chunk summary + tags via LLM before embedding.'),
   backend: z
-    .enum(['ollama', 'transformers_js', 'auto'])
+    .enum(['ollama', 'transformers_js', 'gemini', 'auto'])
     .default('auto')
-    .describe('Embedding backend: ollama | transformers_js | auto.'),
+    .describe('Embedding backend: gemini | ollama | transformers_js | auto.'),
   priority: z
     .enum(['user_focus', 'recent', 'background'])
     .default('background')
@@ -69,7 +69,7 @@ export const START_INDEXING_JSON_SCHEMA = {
     max_file_size_kb: { type: 'integer', default: 512, description: 'Skip files larger than this (KB).' },
     batch_size:       { type: 'integer', default: 20, description: 'Phase 2 embedding batch size.' },
     enrich:           { type: 'boolean', default: true, description: 'Generate chunk summary + tags via LLM before embedding.' },
-    backend:          { type: 'string', enum: ['ollama', 'transformers_js', 'auto'], default: 'auto', description: 'Embedding backend: ollama | transformers_js | auto.' },
+    backend:          { type: 'string', enum: ['gemini', 'ollama', 'transformers_js', 'auto'], default: 'auto', description: 'Embedding backend: gemini | ollama | transformers_js | auto.' },
     priority:         { type: 'string', enum: ['user_focus', 'recent', 'background'], default: 'background', description: 'Embedding queue priority: user_focus | recent | background.' },
   },
 } as const;

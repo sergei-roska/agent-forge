@@ -16,15 +16,18 @@ export class GeminiBackend implements EmbeddingBackend {
   readonly model: string;
 
   constructor(
-    model: string = 'gemini-embedding-2.0',
+    model: string = 'gemini-embedding-2',
     apiKey?: string,
     batchSize?: number,
     private readonly outputDimensionality?: number,
   ) {
     this.batchSize = batchSize ?? DEFAULT_BATCH_SIZE_GEMINI;
     this.apiKey = apiKey ?? resolveGoogleApiKey();
-    const effectiveModel =
-      model.startsWith('gemini') || model.startsWith('text-embedding') ? model : 'gemini-embedding-2.0';
+    let effectiveModel =
+      model.startsWith('gemini') || model.startsWith('text-embedding') ? model : 'gemini-embedding-2';
+    if (effectiveModel === 'gemini-embedding-2.0' || effectiveModel === 'models/gemini-embedding-2.0') {
+      effectiveModel = 'gemini-embedding-2';
+    }
     this.model = effectiveModel;
     this.normalizedModel = effectiveModel.startsWith('models/') ? effectiveModel.slice(7) : effectiveModel;
   }
