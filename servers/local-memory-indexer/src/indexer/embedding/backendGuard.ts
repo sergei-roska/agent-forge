@@ -119,7 +119,11 @@ export async function gateBackendAgainstIndex(
 
   const existingBackend = facts.meta?.embed_backend;
 
-  if (existingBackend && existingBackend !== resolved) {
+  const isGeminiCompatible =
+    (existingBackend === 'gemini' && resolved === 'openrouter') ||
+    (existingBackend === 'openrouter' && resolved === 'gemini');
+
+  if (existingBackend && existingBackend !== resolved && !isGeminiCompatible) {
     throw mismatch(requested, facts, `Index for this project was built with "${existingBackend}", not "${resolved}".`);
   }
 

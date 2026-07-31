@@ -10,7 +10,7 @@ describe('OpenRouterBackend', () => {
   });
 
   it('throws error when API key is missing', async () => {
-    const backend = new OpenRouterBackend('openai/text-embedding-3-small', undefined, 20);
+    const backend = new OpenRouterBackend('google/gemini-embedding-2', '', 20);
     await expect(backend.embed(['test'])).rejects.toThrow(/OpenRouter API Key is missing/);
   });
 
