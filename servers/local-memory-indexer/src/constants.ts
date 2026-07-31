@@ -29,8 +29,6 @@ export const NOMINAL_VECTOR_DIMS: Record<string, number> = {
   'gemini-embedding-2': 3072,
   'google/gemini-embedding-2': 3072,
   'qwen3-embedding:4b': 2560,
-  'openai/text-embedding-3-small': 1536,
-  'openai/text-embedding-3-large': 3072,
 };
 
 export const DEFAULT_BATCH_SIZE_OLLAMA = 20;

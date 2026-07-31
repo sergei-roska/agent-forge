@@ -31,7 +31,7 @@ describe('OpenRouterBackend', () => {
       }),
     } as Response);
 
-    const backend = new OpenRouterBackend('openai/text-embedding-3-small', 'test-or-key', 20);
+    const backend = new OpenRouterBackend('google/gemini-embedding-2', 'test-or-key', 20);
     const result = await backend.embed(['text 1', 'text 2']);
 
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);

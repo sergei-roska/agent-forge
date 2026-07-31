@@ -123,7 +123,7 @@ export class OpenRouterBackend implements EmbeddingBackend {
   }
 
   async getCapabilities(): Promise<BackendCapabilities> {
-    const dimensions = this.cachedDimensions ?? (this.model.includes('gemini') ? 3072 : 1536);
+    const dimensions = this.cachedDimensions ?? 3072;
     return {
       name: 'openrouter',
       model: this.model,
