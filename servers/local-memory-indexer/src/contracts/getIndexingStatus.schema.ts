@@ -26,7 +26,7 @@ export interface IndexingProgress {
 }
 
 export interface BackendCapabilitiesOutput {
-  name: 'ollama' | 'gemini';
+  name: 'ollama' | 'gemini' | 'openrouter';
   model: string;
   gpu_accelerated: boolean;
   max_batch_size: number;

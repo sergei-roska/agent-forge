@@ -18,6 +18,7 @@ export const DEFAULT_BACKEND = 'gemini' as const;
  *  the model name is backend-specific and mixing them silently mislabels the index. */
 export const DEFAULT_OLLAMA_EMBED_MODEL = 'qwen3-embedding:4b';
 export const DEFAULT_GEMINI_EMBED_MODEL = 'gemini-embedding-2';
+export const DEFAULT_OPENROUTER_EMBED_MODEL = 'google/gemini-embedding-2';
 
 export const DEFAULT_ENRICH_MODEL = 'granite4.1:3b';
 
@@ -26,7 +27,10 @@ export const DEFAULT_ENRICH_MODEL = 'granite4.1:3b';
  *  the authoritative dimension always comes from probeVectorDim(). */
 export const NOMINAL_VECTOR_DIMS: Record<string, number> = {
   'gemini-embedding-2': 3072,
+  'google/gemini-embedding-2': 3072,
   'qwen3-embedding:4b': 2560,
+  'openai/text-embedding-3-small': 1536,
+  'openai/text-embedding-3-large': 3072,
 };
 
 export const DEFAULT_BATCH_SIZE_OLLAMA = 20;

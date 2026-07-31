@@ -33,6 +33,7 @@ import {
   SCHEMA_VERSION,
   DEFAULT_GEMINI_EMBED_MODEL,
   DEFAULT_OLLAMA_EMBED_MODEL,
+  DEFAULT_OPENROUTER_EMBED_MODEL,
   NOMINAL_VECTOR_DIMS,
 } from '../constants.js';
 import type { StartIndexingInput, StartIndexingOutput } from '../contracts/startIndexing.schema.js';
@@ -321,9 +322,9 @@ export class RunCoordinator {
     metaDb.close();
 
     const resumeBackend: ResolvedBackend =
-      recorded === 'ollama' || recorded === 'gemini'
+      recorded === 'ollama' || recorded === 'gemini' || recorded === 'openrouter'
         ? recorded
-        : run.backend_used === 'ollama' || run.backend_used === 'gemini'
+        : run.backend_used === 'ollama' || run.backend_used === 'gemini' || run.backend_used === 'openrouter'
           ? run.backend_used
           : resolveBackendChoice();
 
@@ -432,19 +433,24 @@ export class RunCoordinator {
     db.close();
 
     let backend_capabilities: GetIndexingStatusOutput['backend_capabilities'];
-    if (run.backend_used === 'ollama' || run.backend_used === 'gemini') {
+    if (run.backend_used === 'ollama' || run.backend_used === 'gemini' || run.backend_used === 'openrouter') {
       if (this.capabilitiesCache.has(run.backend_used)) {
         backend_capabilities = this.capabilitiesCache.get(run.backend_used);
       } else {
-        const defaultModel = run.backend_used === 'gemini' ? DEFAULT_GEMINI_EMBED_MODEL : DEFAULT_OLLAMA_EMBED_MODEL;
-        const nominalDim = NOMINAL_VECTOR_DIMS[defaultModel] ?? 3072;
+        const defaultModel =
+          run.backend_used === 'gemini'
+            ? DEFAULT_GEMINI_EMBED_MODEL
+            : run.backend_used === 'openrouter'
+              ? DEFAULT_OPENROUTER_EMBED_MODEL
+              : DEFAULT_OLLAMA_EMBED_MODEL;
+        const nominalDim = NOMINAL_VECTOR_DIMS[defaultModel] ?? 1536;
         backend_capabilities = {
           name: run.backend_used,
           model: defaultModel,
           gpu_accelerated: false,
           max_batch_size: getOptimalBatchSize(run.backend_used),
           dimensions: facts.meta?.vector_dim ?? nominalDim,
-          estimated_throughput: run.backend_used === 'gemini' ? 'High (Cloud REST API)' : 'Local GPU/CPU',
+          estimated_throughput: run.backend_used === 'ollama' ? 'Local GPU/CPU' : 'High (Cloud REST API)',
         };
         this.capabilitiesCache.set(run.backend_used, backend_capabilities);
       }
@@ -564,6 +570,7 @@ export class RunCoordinator {
     const runsRepo  = new IndexRunsRepo(db);
     const priority  = PRIORITY_MAP[opts.priority ?? 'background'] ?? 1;
     const log       = rootLogger.child({ run_id: runId });
+    const cfg       = getConfig();
 
     log.info('pipeline started', { project_path: projectPath, phases });
 
@@ -578,12 +585,13 @@ export class RunCoordinator {
           maxFileSizeKb: opts.max_file_size_kb,
           includeGlobs:  opts.include_globs,
           excludeGlobs:  opts.exclude_globs,
+          workerCount:   cfg.scanWorkers,
         });
 
         runsRepo.update(runId, { files_discovered: files.length, updated_at: Date.now() });
         log.info('scan complete', { phase: 'discovery', files_discovered: files.length });
 
-        const differ  = new FingerprintDiffer(db, projectPath);
+        const differ  = new FingerprintDiffer(db, projectPath, cfg.hashConcurrency);
         const diffs   = await differ.diff(files, opts.force ?? false);
         const pending = diffs.filter((d) => d.status !== 'up_to_date').length;
         const upToDate = diffs.length - pending;

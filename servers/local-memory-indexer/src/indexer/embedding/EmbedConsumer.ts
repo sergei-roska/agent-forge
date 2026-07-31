@@ -78,7 +78,7 @@ export interface ConsumerStats {
   chunks_embedded: number;
   chunks_errored: number;
   batches_processed: number;
-  backend_used: 'ollama' | 'gemini';
+  backend_used: 'ollama' | 'gemini' | 'openrouter';
   paused: boolean;
   interrupted: boolean;
 }

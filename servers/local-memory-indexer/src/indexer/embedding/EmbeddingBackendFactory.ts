@@ -2,18 +2,20 @@ import { getConfig, type IndexerConfig } from '../../config.js';
 import { IndexerError, ErrorCode } from '../../errors/codes.js';
 import { GeminiBackend } from './backends/GeminiBackend.js';
 import { OllamaBackend } from './backends/OllamaBackend.js';
+import { OpenRouterBackend } from './backends/OpenRouterBackend.js';
 import type { BackendCapabilities, EmbeddingBackend } from './EmbeddingBackend.js';
 import { rootLogger } from '../../observability/logger.js';
 import {
   DEFAULT_BACKEND,
   DEFAULT_GEMINI_EMBED_MODEL,
   DEFAULT_OLLAMA_EMBED_MODEL,
+  DEFAULT_OPENROUTER_EMBED_MODEL,
   NOMINAL_VECTOR_DIMS,
 } from '../../constants.js';
 
 /** `'auto'` is a deprecated alias for the default backend — it never means "try several". */
-export type BackendOption = 'ollama' | 'gemini' | 'auto';
-export type ResolvedBackend = 'ollama' | 'gemini';
+export type BackendOption = 'ollama' | 'gemini' | 'openrouter' | 'auto';
+export type ResolvedBackend = 'ollama' | 'gemini' | 'openrouter';
 
 export interface BackendFactoryOptions {
   backend?: BackendOption;
@@ -41,6 +43,7 @@ export function getOptimalBatchSize(backendName: ResolvedBackend): number {
   switch (backendName) {
     case 'ollama': return 50;
     case 'gemini': return 15;
+    case 'openrouter': return 20;
   }
 }
 
@@ -80,6 +83,11 @@ export function resolveEmbedModelFor(
       const looksForeign =
         !!configured && (configured.startsWith('gemini') || configured.startsWith('text-embedding') || configured.includes('/'));
       return configured && !looksForeign ? configured : DEFAULT_OLLAMA_EMBED_MODEL;
+    }
+    case 'openrouter': {
+      const looksGeminiOrOllama =
+        !!configured && (configured.startsWith('gemini') || configured.startsWith('models/') || configured.endsWith(':4b'));
+      return configured && !looksGeminiOrOllama ? configured : DEFAULT_OPENROUTER_EMBED_MODEL;
     }
   }
 }
@@ -126,6 +134,8 @@ function instantiate(
       return new GeminiBackend(model, cfg.geminiApiKey, batchSize, cfg.embedDimension);
     case 'ollama':
       return new OllamaBackend(model, cfg.ollamaBaseUrl, batchSize ?? getOptimalBatchSize('ollama'));
+    case 'openrouter':
+      return new OpenRouterBackend(model, cfg.openrouterApiKey, batchSize ?? getOptimalBatchSize('openrouter'), cfg.openrouterBaseUrl);
   }
 }
 
@@ -137,6 +147,10 @@ function unavailableHint(backend: ResolvedBackend, cfg: IndexerConfig): string {
         : 'No API key found: set GEMINI_API_KEY or create ~/.google_api_key.';
     case 'ollama':
       return `Ensure Ollama is running at ${cfg.ollamaBaseUrl} and the model is pulled (\`ollama pull <model>\`).`;
+    case 'openrouter':
+      return cfg.openrouterApiKey
+        ? 'The API key was found but the OpenRouter embedding call failed — check quota, network access, and model validity.'
+        : 'No API key found: set OPENROUTER_API_KEY or create ~/.config/agent-forge/openrouter.key.';
   }
 }
 

@@ -24,7 +24,9 @@ export interface EmbedRequirement {
 }
 
 function normalizeBackend(raw: string): QueryBackend | null {
-  return raw === 'gemini' || raw === 'ollama' ? raw : null;
+  if (raw === 'gemini' || raw === 'openrouter') return 'gemini';
+  if (raw === 'ollama') return 'ollama';
+  return null;
 }
 
 function defaultModelFor(backend: QueryBackend): string {

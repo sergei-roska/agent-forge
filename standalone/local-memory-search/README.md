@@ -161,11 +161,8 @@ The index declares it. The indexer records the backend, model and dimension it u
 in the `index_meta` table of the shared SQLite state DB, and the search server reads
 that row before encoding a query. There is **no fallback chain**:
 
-- Provenance says `gemini` → the query is encoded by Gemini, and if Gemini is
-  unreachable the semantic leg is dropped with an `embedding_unavailable` warning
-  and results come back keyword-only. It never silently substitutes a local model.
-- Provenance says `ollama` → the query is encoded by Ollama, even though Gemini is
-  the indexer's default.
+- Provenance says `gemini` or `openrouter` (3072D Gemini vector space) → the query is encoded by Google Gemini API (`gemini-embedding-2`).
+- Provenance says `ollama` → the query is encoded by Ollama.
 - No `index_meta` row (index built before provenance tracking) → the encoder is
   inferred from the LanceDB vector dimension (3072 → Gemini, 2560 → Ollama) and an
   `index_provenance_inferred` warning is returned. Re-run `start_indexing` to

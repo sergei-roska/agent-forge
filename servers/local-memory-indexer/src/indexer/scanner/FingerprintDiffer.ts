@@ -3,6 +3,7 @@ import { computeFingerprint } from '../../identity/fingerprint.js';
 import { FingerprintsRepo, type FileFingerprint } from '../../storage/repositories/FingerprintsRepo.js';
 import { ChunksQueueRepo } from '../../storage/repositories/ChunksQueueRepo.js';
 import { SCHEMA_VERSION } from '../../constants.js';
+import { defaultCpuBudget } from '../../config.js';
 import { withImmediate } from '../../storage/sqlite.js';
 import type { FileRecord } from './FileScanner.js';
 
@@ -26,9 +27,15 @@ export class FingerprintDiffer {
   private readonly fps: FingerprintsRepo;
   private readonly chunks: ChunksQueueRepo;
 
+  /**
+   * @param hashConcurrency How many files to hash at once. This is a CPU-bound
+   *   burst, so it is a cap passed in from config rather than the core count —
+   *   see IndexerConfig.hashConcurrency.
+   */
   constructor(
     private readonly db: Database.Database,
     private readonly projectPath: string,
+    private readonly hashConcurrency: number = defaultCpuBudget(),
   ) {
     this.fps = new FingerprintsRepo(db);
     this.chunks = new ChunksQueueRepo(db);
@@ -61,8 +68,8 @@ export class FingerprintDiffer {
       }
     }
 
-    // Slow path: parallel hash computation
-    const CONCURRENCY = 16;
+    // Slow path: parallel hash computation, capped by config.
+    const CONCURRENCY = this.hashConcurrency;
     let currentIndex = 0;
     const now = Date.now();
     const stalePaths: string[] = [];

@@ -15,6 +15,19 @@ export interface ScanOptions extends FilterOptions {
   workerCount?: number;
 }
 
+/**
+ * Fallback worker count when the caller passes none.
+ *
+ * A quarter of the logical CPUs, never the whole machine: each worker is a
+ * thread doing recursive readdir + stat, and saturating every hyperthread is an
+ * all-core burst that buys little (the work is syscall-bound) while being enough
+ * to trip thermal shutdown on a constrained laptop. Kept local rather than read
+ * from config so this file stays importable as a worker entry point.
+ */
+function defaultScanWorkers(): number {
+  return Math.max(2, Math.floor(os.cpus().length / 4));
+}
+
 // ── Worker entry point ────────────────────────────────────────────────────────
 
 interface WorkerInput {
@@ -116,7 +129,7 @@ export async function scanProject(
   if (subtrees.length === 0) return rootFiles;
 
   const workerCount = Math.min(
-    opts.workerCount ?? Math.max(2, os.cpus().length - 1),
+    opts.workerCount ?? defaultScanWorkers(),
     subtrees.length,
   );
 

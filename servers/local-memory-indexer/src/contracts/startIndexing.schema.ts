@@ -33,7 +33,7 @@ export const startIndexingInputShape = {
     .default(true)
     .describe('Generate chunk summary + tags via LLM before embedding.'),
   backend: z
-    .enum(['gemini', 'ollama', 'auto'])
+    .enum(['gemini', 'ollama', 'openrouter', 'auto'])
     .default('gemini')
     .describe(
       'Embedding backend. Defaults to "gemini" and there is NO automatic fallback: if Gemini is unavailable ' +

@@ -120,19 +120,19 @@ Provide at least one of `run_id` or `project_path`.
 
 ## 🤖 Model Stack & Strategy
 
-- **Embedding Model**: `gemini-embedding-2` via Google Gemini API — always, unless another backend is explicitly requested and confirmed. Key loaded from `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `GOOGLE_API_KEY_FILE`, or `~/.config/agent-forge/gemini.key`.
-- **Opt-in Local Model**: `qwen3-embedding:4b` via Ollama. Not a fallback — see [Backend selection](#backend-selection).
+- **Embedding Model**: `gemini-embedding-2` via Google Gemini API (`backend="gemini"`) or OpenRouter (`backend="openrouter"`, model `google/gemini-embedding-2`). Key loaded from `GEMINI_API_KEY`/`GOOGLE_API_KEY` or `OPENROUTER_API_KEY`/`OPENAI_API_KEY`.
+- **Opt-in Local Model**: `qwen3-embedding:4b` via Ollama (`backend="ollama"`). Not a fallback — see [Backend selection](#backend-selection).
 - **Chunk Enrichment**: `granite4.1:3b` via Ollama.
 
 > [!IMPORTANT]
 > The search server must use the **same embedding model** that produced the index. Vector spaces are model-specific; switching models requires re-indexing. The model that produced each project's index is recorded in `index_meta` and enforced on every run.
 
 > [!WARNING]
-> A Gemini API key is required for the default path. Without one, `start_indexing` fails with `EMBEDDING_BACKEND_UNAVAILABLE` — it does **not** quietly index with a local model instead.
+> An API key is required for cloud backends (`gemini` or `openrouter`). Without one, `start_indexing` fails with `EMBEDDING_BACKEND_UNAVAILABLE` — it does **not** quietly index with a local model instead.
 
 ## 🚀 Installation & Configuration
 
-Gemini needs a key. Put it in `~/.config/agent-forge/gemini.key` (first non-comment line, `chmod 600`), or set `GEMINI_API_KEY`. Shared with the search server.
+Gemini / OpenRouter needs an API key. For Gemini direct, put it in `~/.config/agent-forge/gemini.key` (`chmod 600`) or set `GEMINI_API_KEY`. For OpenRouter, put it in `~/.config/agent-forge/openrouter.key` (`chmod 600`) or set `OPENROUTER_API_KEY`. Shared with the search server.
 
 Ollama is needed for chunk enrichment, and for the opt-in local embedding backend:
 ```bash
@@ -157,9 +157,10 @@ start_indexing(project_path: "/abs/path/to/project")
 |---|---|---|
 | `LOCAL_VECTOR_SEARCH_DATA_ROOT` | `~/.agent-forge/local-memory-search` | Shared data root (must match the search server). |
 | `LOCAL_VECTOR_SEARCH_DEFAULT_PROJECT` | `process.cwd()` | Default `project_path` when omitted by downstream tools. |
-| `EMBED_MODEL` | *(per-backend default)* | Model override. Applied only when it names a model of the selected backend, so it can never mislabel the other one. Defaults: `gemini-embedding-2` / `qwen3-embedding:4b`. |
+| `EMBED_MODEL` | *(per-backend default)* | Model override. Defaults: `gemini-embedding-2` (Gemini), `google/gemini-embedding-2` (OpenRouter), `qwen3-embedding:4b` (Ollama). |
 | `EMBED_DIMENSION` | *(auto)* | Optional vector dimension override for Gemini (e.g. `3072`, `1536`, `768`). |
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | — | Google API key. Takes precedence over any key file. |
+| `OPENROUTER_API_KEY` / `OPENAI_API_KEY` | — | OpenRouter API key. Takes precedence over any key file. |
 | `GEMINI_MAX_RPM` | `90` | Maximum Requests Per Minute for Gemini rate limiter. |
 | `GEMINI_MAX_TPM` | `27000` | Maximum Tokens Per Minute for Gemini rate limiter. |
 | `GOOGLE_API_KEY_FILE` | — | Explicit path to a key file. |
