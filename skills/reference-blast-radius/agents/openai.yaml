@@ -1,0 +1,4 @@
+interface:
+  display_name: "Drupal Reference Blast Radius"
+  short_description: "Enumerate dependents before field or bundle changes"
+  default_prompt: "Use $reference-blast-radius to enumerate evidenced impact and coverage gaps before this field, bundle, vocabulary, or content type is deleted or changed."

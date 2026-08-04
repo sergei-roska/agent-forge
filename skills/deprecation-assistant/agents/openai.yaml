@@ -1,0 +1,4 @@
+interface:
+  display_name: "Drupal Deprecation Assistant"
+  short_description: "Audit custom Drupal code for deprecations"
+  default_prompt: "Use $deprecation-assistant to scan custom Drupal code and write a Markdown deprecation report without modifying source or configuration files."

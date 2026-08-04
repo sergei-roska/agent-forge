@@ -1,0 +1,4 @@
+interface:
+  display_name: "Drupal Config Deploy Gate"
+  short_description: "Pre-deploy drift and validation coverage gate"
+  default_prompt: "Use $config-deploy-gate to classify config drift and importer-validation coverage before this config export is deployed."

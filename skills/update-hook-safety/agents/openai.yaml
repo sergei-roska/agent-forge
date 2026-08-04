@@ -1,0 +1,4 @@
+interface:
+  display_name: "Drupal Update Hook Safety"
+  short_description: "Safely author and verify Drupal updates"
+  default_prompt: "Use $update-hook-safety to author and verify a safe Drupal update hook for this schema or bulk-data change."

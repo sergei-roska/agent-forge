@@ -1,0 +1,4 @@
+interface:
+  display_name: "Drupal Query Performance Investigator"
+  short_description: "Investigate Drupal query performance evidence"
+  default_prompt: "Use $query-performance-investigator to investigate this Drupal query performance problem from runtime evidence to code."

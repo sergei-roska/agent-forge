@@ -1,0 +1,4 @@
+interface:
+  display_name: "Drupal Cacheability and Access Audit"
+  short_description: "Audit Drupal cacheability and access metadata"
+  default_prompt: "Use $cacheability-access-auditor to audit custom Drupal code for cacheability and access metadata risks."

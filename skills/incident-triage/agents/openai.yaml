@@ -1,0 +1,4 @@
+interface:
+  display_name: "Drupal Incident Triage"
+  short_description: "Ranked read-only incident hypotheses with evidence"
+  default_prompt: "Use $incident-triage to produce a ranked, evidence-backed hypothesis list for this Drupal site incident without clearing caches or changing the site."

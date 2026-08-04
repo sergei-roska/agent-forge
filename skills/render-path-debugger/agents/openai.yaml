@@ -1,0 +1,4 @@
+interface:
+  display_name: "Drupal Render Path Debugger"
+  short_description: "Diagnose wrong templates, markup, and invisible output"
+  default_prompt: "Use $render-path-debugger to diagnose why this route renders the wrong template or markup, without applying a fix."
