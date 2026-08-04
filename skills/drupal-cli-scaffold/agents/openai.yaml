@@ -1,0 +1,4 @@
+interface:
+  display_name: "Drupal CLI Scaffold"
+  short_description: "Non-interactive drush generate before hand-written boilerplate"
+  default_prompt: "Use $drupal-cli-scaffold to scaffold this Drupal boilerplate with lando drush generate --answers before writing any skeleton files by hand."
