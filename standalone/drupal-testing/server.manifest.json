@@ -1,0 +1,25 @@
+{
+  "id": "drupal-testing",
+  "name": "Drupal Testing",
+  "description": "Safe Drupal test discovery, deterministic selection, bounded scaffolding, allowlisted execution, quality checks, and artifact capture.",
+  "version": "0.1.0",
+  "capabilities": {
+    "tools": true
+  },
+  "domain": "testing",
+  "source_of_truth": "mixed",
+  "related_servers": [
+    "drupal-codebase-introspect",
+    "drupal-content-model",
+    "drupal-operations-debug"
+  ],
+  "prohibitions": [
+    "Must never execute an arbitrary shell command supplied by a caller.",
+    "Must never run a database-backed test against a database fingerprint that is not explicitly allowlisted.",
+    "Must never decide whether a failing test is a meaningful TDD Red.",
+    "Must never run autofix tools or create live Drupal content.",
+    "Must never call another MCP server directly; normalized upstream evidence is provided by the orchestrator.",
+    "Must never return or persist unredacted credentials, tokens, cookies, or connection strings.",
+    "Must never read or write artifacts outside the configured project-scoped artifact directory."
+  ]
+}

@@ -24,7 +24,10 @@ etc.).
 | `drupal-runtime-inspect` | Entity types, bundles, fields, modules, themes, routes, services, plugins | Drush bootstrap |
 | `drupal-render-theming` | Theme state, templates, preprocess, SDC, render arrays | Drush bootstrap |
 | `web-observe-capture` | Browser sessions, screenshots, DOM/layout | Playwright + reachable URL |
+| `drupal-testing` | Test capability inspection, discovery, execution, quality checks, scaffolding, artifacts | Filesystem for discovery; explicit allowlisted prerequisites for execution |
 | `local-memory-indexer` | Index build/resume (write path) | Explicit user approval |
+
+Test capabilities are orthogonal to these runtime lanes. Use `drupal-testing:inspect_test_environment`; never infer Unit, Kernel, Functional, FunctionalJavascript, or JavaScript availability from a successful Drupal bootstrap.
 
 There is **no** `drupal-db-ops` server. Do not call it or invent PDO-only mirrors of config
 or ops tools. Prefer the Drush-backed servers when bootstrap works; when it does not,

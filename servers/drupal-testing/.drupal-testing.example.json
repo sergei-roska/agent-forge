@@ -1,0 +1,13 @@
+{
+  "artifact_dir": ".agent-forge/artifacts/drupal-testing",
+  "default_executor": "auto",
+  "allowed_executors": ["local", "lando", "ddev"],
+  "allowed_test_db_fingerprints": [],
+  "allowed_package_scripts": ["test", "test:unit", "test:js"],
+  "default_timeout_ms": 900000,
+  "max_timeout_ms": 3600000,
+  "max_output_bytes": 2097152,
+  "max_run_bytes": 52428800,
+  "retention_days": 14,
+  "allow_network_checks": false
+}

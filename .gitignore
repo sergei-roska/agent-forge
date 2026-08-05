@@ -21,6 +21,7 @@ models/
 docs/
 .standalone-smoke/
 servers/web-observe-capture/artifacts/
+.agent-forge/artifacts/drupal-testing/
 
 # --- Editor & System ---
 .DS_Store

@@ -1,0 +1,29 @@
+{
+  "name": "@drupal-forge/server-testing",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Safe Drupal test discovery, execution, quality checks, scaffolding, and artifact capture over MCP",
+  "type": "module",
+  "bin": {
+    "server-drupal-testing": "dist/index.js"
+  },
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc -w",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-vm-modules node_modules/vitest/vitest.mjs run",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agent-forge/mcp-core": "workspace:*",
+    "@modelcontextprotocol/sdk": "latest",
+    "zod": "latest"
+  },
+  "devDependencies": {
+    "@types/node": "latest",
+    "typescript": "^6.0.3",
+    "vitest": "4.1.8"
+  }
+}
