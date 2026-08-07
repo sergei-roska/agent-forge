@@ -30,9 +30,9 @@ MCP server for visual truth and DOM-level observation. It provides screenshot ca
 
 `open_page_session` accepts an optional Actor contract. **Anonymous is always the default** and needs no configuration. Authenticated actors are gated by `.web-observe-capture.json` (see `.web-observe-capture.example.json`):
 
-- `anonymous` — always permitted, on any URL.
-- `ephemeral_account` — permitted **only** on `local`-class (local/disposable) environments that enable the `drush_uli` driver. Uses a Drush one-time login link (never returned or logged). `actor_id` is a uid or username.
-- `preprovisioned_account` — permitted **only** on approved `shared_non_production` environments. Credentials are resolved from environment-variable *references* (`username_env` / `password_env`) — never raw values in config. `actor_id` is the account reference name.
+- `anonymous` - always permitted, on any URL.
+- `ephemeral_account` - permitted **only** on `local`-class (local/disposable) environments that enable the `drush_uli` driver. Uses a Drush one-time login link (never returned or logged). `actor_id` is a uid or username.
+- `preprovisioned_account` - permitted **only** on approved `shared_non_production` environments. Credentials are resolved from environment-variable *references* (`username_env` / `password_env`) - never raw values in config. `actor_id` is the account reference name.
 - Production-class environments **strictly prohibit** authenticated sessions.
 
 When a requested authenticated actor cannot be satisfied, `open_page_session` opens **no** session and returns a distinct status so traceability can tell the cases apart:
@@ -43,7 +43,7 @@ When a requested authenticated actor cannot be satisfied, `open_page_session` op
 | `DRIVER_UNAVAILABLE` | The required auth driver (e.g. Drush) could not run. |
 | `ACCOUNT_NOT_CONFIGURED` | The referenced account or its secret references are missing/unset. |
 
-Session metadata records `actor_type`, `provenance` (`anonymous` / `ephemeral_account` / `preprovisioned_account`), and `role` — never a credential.
+Session metadata records `actor_type`, `provenance` (`anonymous` / `ephemeral_account` / `preprovisioned_account`), and `role` - never a credential.
 
 ### Tool Schema Details
 
@@ -212,7 +212,7 @@ Captures the current page and runs a real perceptual diff (pixelmatch) against a
   * `tolerance` (number, optional, default `0.05`): Aggregate diff tolerance `0..1`. `PASS` only when dimensions match and the diff ratio is `<= tolerance`.
   * `full_page` (boolean, optional, default `false`): Compare the full scrollable page instead of the viewport.
 * **Behavior**:
-  * A missing or unreadable baseline returns `verdict: "BLOCKED"` — never a silent `PASS`.
+  * A missing or unreadable baseline returns `verdict: "BLOCKED"` - never a silent `PASS`.
   * A dimension mismatch is a real `FAIL` (the overlap is still diffed and reported).
   * A capture without comparison cannot independently produce an automated `PASS`.
 * **Returns**:

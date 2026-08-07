@@ -1,8 +1,8 @@
 # 🧠 Local Memory Search (Spec 08.2)
 
 The **read-only consumer** half of the local agent-memory system. It exposes the
-agent's primary retrieval interface — hybrid search, context packs, chunk
-navigation, and health diagnostics — over the LanceDB index produced by the
+agent's primary retrieval interface - hybrid search, context packs, chunk
+navigation, and health diagnostics - over the LanceDB index produced by the
 companion **`local-memory-indexer`** (Spec 08.1).
 
 It runs in **strict read-only mode**: it never writes to LanceDB, never mutates
@@ -11,19 +11,19 @@ search latency is never impacted by background indexing writes.
 
 ## ✨ Features
 
-- **Strict read-only enforcement** — LanceDB tables are wrapped in a Proxy that
+- **Strict read-only enforcement** - LanceDB tables are wrapped in a Proxy that
   throws `READONLY_VIOLATION` on any mutating call; SQLite is opened
   `readonly` + `PRAGMA query_only = ON`.
-- **Hybrid retrieval** — parallel vector ANN + BM25/FTS fused with Reciprocal
+- **Hybrid retrieval** - parallel vector ANN + BM25/FTS fused with Reciprocal
   Rank Fusion, an exact-identifier boost, recency boost, and relevance-gap
   filtering.
-- **Graceful degradation, never an error** — every tool returns a usable result
+- **Graceful degradation, never an error** - every tool returns a usable result
   set with a `warnings[]` array. The cascade is: lock → brute-force ANN → FTS →
   SQLite `LIKE`; embedding down → keyword-only (`alpha=0`); LanceDB missing →
   SQLite fallback.
-- **Per-project isolation** — every query is filtered by `project_path` **and**
+- **Per-project isolation** - every query is filtered by `project_path` **and**
   `schema_version`; no cross-project federation.
-- **Agent-ready context packs** — token-budgeted excerpts with optional neighbor
+- **Agent-ready context packs** - token-budgeted excerpts with optional neighbor
   expansion and optional `granite4.1:3b` LLM re-ranking.
 
 ## 🧰 Available Tools (15, read-only)
@@ -46,7 +46,7 @@ search latency is never impacted by background indexing writes.
 | `get_import_graph` | List import/dependency edges. Omit file_path for project-wide graph. |
 | `trace_path` | Find call chain from source_symbol to target_symbol. |
 
-> `delete_project_index` is **intentionally not exposed** — delete operations
+> `delete_project_index` is **intentionally not exposed** - delete operations
 > belong exclusively to the indexer process.
 
 ### Common search parameters
@@ -57,13 +57,13 @@ Most search tools (`search_hybrid`, `search_semantic`, `search_keyword`) accept:
 |---|---|---|---|
 | `project_path` | string | env default | Absolute path to the indexed project root. |
 | `query` | string | *(required)* | Search text: identifiers, keywords, or natural language. |
-| `limit` | integer | `10` | Max results (1–50). |
+| `limit` | integer | `10` | Max results (1-50). |
 | `offset` | integer | `0` | Skip N results (pagination offset). |
 | `max_chars` | integer | `800` | Truncate each chunk text in results. |
 | `summary_only` | boolean | `false` | Return summaries only; omit chunk text. |
-| `filters` | object | — | Pre-filter hits before ranking (see keys below). |
-| `fields` | array of strings | — | Include only these chunk fields in response. |
-| `exclude_fields` | array of strings | — | Omit these fields from the default set. |
+| `filters` | object | - | Pre-filter hits before ranking (see keys below). |
+| `fields` | array of strings | - | Include only these chunk fields in response. |
+| `exclude_fields` | array of strings | - | Omit these fields from the default set. |
 | `recency_weight` | number | `0.1` | Recency boost weight. Use `0` to disable. |
 | `gap_threshold` | number | `0.25` | Drop hits below this relevance-gap ratio. |
 | `cache_bust` | boolean | `false` | Bypass result cache. |
@@ -89,71 +89,71 @@ The `filters` object is strictly validated. The supported keys (all optional) ar
 
 ### Context & diagnostics highlights
 
-- **`retrieve_context_pack`** — Excerpt pack for LLM prompts. Accepts:
+- **`retrieve_context_pack`** - Excerpt pack for LLM prompts. Accepts:
   - `query` (string, required): Search query.
   - `project_path` (string, optional)
   - `max_files` (integer, default `8`): Max distinct files.
   - `max_chars` (integer, default `12000`): Total char budget for all excerpts.
   - `include_neighbors` (boolean, default `true`): Append adjacent chunks.
-  - `neighbor_hops` (integer, default `1`): Expansion depth (0–3).
+  - `neighbor_hops` (integer, default `1`): Expansion depth (0-3).
   - `rerank` (boolean, default `false`): LLM rerank via `granite4.1:3b`.
   - `truncate_strategy` (enum: `"middle" | "tail" | "head"`, default `"middle"`).
   - `filters` (object, optional): Pre-filter hits.
   - `alpha` (number, default `0.65`).
-- **`read_chunk_neighbors`** — Load adjacent chunks before/after. Accepts:
+- **`read_chunk_neighbors`** - Load adjacent chunks before/after. Accepts:
   - `chunk_id` (string, required)
   - `project_path` (string, optional)
   - `before` (integer, default `2`, max 5)
   - `after` (integer, default `2`, max 5)
-- **`get_chunk`** — Fetch a single chunk. Accepts:
+- **`get_chunk`** - Fetch a single chunk. Accepts:
   - `chunk_id` (string, required)
   - `project_path` (string, optional)
   - `fields` (array of strings, optional)
   - `max_chars` (integer, default `0` = no truncation)
-- **`search_similar`** — Vector similarity based on file/function vector. Accepts:
+- **`search_similar`** - Vector similarity based on file/function vector. Accepts:
   - `file_path` (string, required): Repo-relative file path of seed chunk.
   - `project_path` (string, optional)
   - `function_name` (string, optional): Restrict seed to this function/method.
   - `limit` (integer, default `10`)
   - `filters` (object, optional)
   - `max_chars` (integer, default `800`)
-- **`explain_match`** — Score breakdown for ranking. Accepts:
+- **`explain_match`** - Score breakdown for ranking. Accepts:
   - `query` (string, required)
   - `result_id` (string, required): `chunk_id` to explain.
   - `project_path` (string, optional)
   - `alpha` (number, default `0.65`)
   - `verbosity` (enum: `"compact" | "full"`, default `"compact"`)
-- **`health_check`** — Check system readiness. Accepts:
+- **`health_check`** - Check system readiness. Accepts:
   - `project_path` (string, optional)
   - `verbose` (boolean, default `false`): Include capabilities and diagnostics.
-- **`index_status`** — Report counts. Accepts `project_path` (string, optional).
-- **`doctor_index`** — Diagnose inconsistencies. Accepts `project_path` (string, optional) and `auto_fix` (boolean, default `false`, no-op here).
+- **`index_status`** - Report counts. Accepts `project_path` (string, optional).
+- **`doctor_index`** - Diagnose inconsistencies. Accepts `project_path` (string, optional) and `auto_fix` (boolean, default `false`, no-op here).
 
 ### Call Graph & Import Tools
 
-- **`find_callers`** — List symbols calling the target symbol. Accepts:
+- **`find_callers`** - List symbols calling the target symbol. Accepts:
   - `symbol_name` (string, required): Callee symbol to reverse-lookup.
   - `project_path` (string, optional)
   - `depth` (integer, default `1`, max 3): Hop depth.
-- **`find_callees`** — List symbols called by target symbol. Accepts:
+- **`find_callees`** - List symbols called by target symbol. Accepts:
   - `symbol_name` (string, required): Caller symbol.
   - `project_path` (string, optional)
   - `depth` (integer, default `1`, max 3)
-- **`get_import_graph`** — List import/dependency edges. Accepts:
+- **`get_import_graph`** - List import/dependency edges. Accepts:
   - `file_path` (string, optional): Repo-relative path; omit for project-wide.
   - `project_path` (string, optional)
-- **`trace_path`** — Find call chain between symbols. Accepts:
+- **`trace_path`** - Find call chain between symbols. Accepts:
   - `source_symbol` (string, required): Start symbol name or qualified path.
   - `target_symbol` (string, required): End symbol name or qualified path.
   - `project_path` (string, optional)
 
 ## 🤖 Model Stack & Strategy
 
-- **Query Embedding Model**: whatever produced the index — `gemini-embedding-2` (Google Gemini API) or `qwen3-embedding:4b` (Ollama). Not a configuration choice; see below.
+- **Query Embedding Model**: whatever produced the index - `gemini-embedding-2` (Google Gemini API) or `qwen3-embedding:4b` (Ollama). Not a configuration choice; see below.
 - **Query-Time Re-ranking**: `granite4.1:3b` via Ollama.
 
 > [!IMPORTANT]
-> The query MUST be encoded with the same model that produced the index — vector spaces are model-specific. This is enforced, not assumed.
+> The query MUST be encoded with the same model that produced the index - vector spaces are model-specific. This is enforced, not assumed.
 
 ### How the query encoder is chosen
 
@@ -189,9 +189,9 @@ Index a project first via **`local-memory-indexer`**, then query here.
 |---|---|---|
 | `LOCAL_VECTOR_SEARCH_DATA_ROOT` | `~/.agent-forge/local-memory-search` | Shared data root (must match the indexer). |
 | `LOCAL_VECTOR_SEARCH_DEFAULT_PROJECT` | `process.cwd()` | Default `project_path` when omitted. |
-| `EMBED_DIMENSION` | *(from the index)* | Gemini output dimension. Normally unnecessary — the index's own dimension is used. |
-| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | — | Google API key. Takes precedence over any key file. |
-| `GOOGLE_API_KEY_FILE` | — | Explicit path to a key file. |
+| `EMBED_DIMENSION` | *(from the index)* | Gemini output dimension. Normally unnecessary - the index's own dimension is used. |
+| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | - | Google API key. Takes precedence over any key file. |
+| `GOOGLE_API_KEY_FILE` | - | Explicit path to a key file. |
 | *(key file)* | `~/.config/agent-forge/gemini.key` | Default key file, shared with the indexer. Legacy `~/.google_api_key` is still read, but last. |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama base URL. |
 | `RERANK_MODEL` | `granite4.1:3b` | LLM re-ranker for `retrieve_context_pack`. |

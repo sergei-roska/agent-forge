@@ -24,7 +24,7 @@ MCP server for deep analysis of Drupal configuration lifecycle, drift detection,
 | `detect_config_drift` | Find all active≠sync configs via Drupal StorageComparer. Returns `drift_count=null` with `warning` if Drush bootstrap fails. | `prefix` string (optional, e.g. `views.view.`) | `drift_count`, `items[]` (`name`, `operation`), `ignored_count`, `warning?` |
 | `analyze_config_impact` | Estimate deployment risk and required follow-ups for one config. | `config_name` (required) | `target`, `impact_summary`, `touched_domains[]`, `risk_level`, `required_followups[]` |
 | `inspect_config_split_state` | List Config Split definitions and their state (Config Split v2 field names). | `split_name` string (optional, omit to list all) | `name`, `label`, `status`, `folder`, `complete_list[]`, `partial_list[]`, `include_count`, `exclude_count` |
-| `inspect_recipe_state` | **[Best-effort]** Report applied Drupal Recipes (D10.3+). Results are estimates — Drupal has no stable public API for applied recipe state. | `recipe_name` string (optional, omit for all) | `recipe_name`, `managed_config_count`, `missing_count`, `changed_count`, `supported` |
+| `inspect_recipe_state` | **[Best-effort]** Report applied Drupal Recipes (D10.3+). Results are estimates - Drupal has no stable public API for applied recipe state. | `recipe_name` string (optional, omit for all) | `recipe_name`, `managed_config_count`, `missing_count`, `changed_count`, `supported` |
 | `summarize_deployment_risk` | Aggregate deploy risk across all drift + active splits. Takes no arguments. | _(none)_ | `summary`, `highest_risk_items[]`, `blockers[]`, `suggested_checks[]` |
 
 ## 🚀 Installation & Configuration

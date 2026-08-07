@@ -1,6 +1,6 @@
 # 🧪 Drupal Sandbox (Controlled-Mutation Boundary)
 
-**Optional. Disabled by default.** `drupal-sandbox` is a *separate safety boundary*, not a runtime rung. It provides opaque database snapshots and disposable-clone lifecycle operations so that update-hook and config-import execution evidence can be gathered against an isolated, throwaway database — never against a shared or production target.
+**Optional. Disabled by default.** `drupal-sandbox` is a *separate safety boundary*, not a runtime rung. It provides opaque database snapshots and disposable-clone lifecycle operations so that update-hook and config-import execution evidence can be gathered against an isolated, throwaway database - never against a shared or production target.
 
 > [!IMPORTANT]
 > Installing this server does **not** enable it. Every mutation tool refuses to run unless `.drupal-sandbox.json` explicitly sets `"enabled": true` **and** the resolved target is allowlisted and of class `local`/`disposable`. Turning it on for a real project is a **separate, explicit decision**.
@@ -44,7 +44,7 @@ Copy `.drupal-sandbox.example.json` to `.drupal-sandbox.json` at your project ro
 ```
 
 - `class` must be `local` or `disposable`. `shared` and `production` are always rejected.
-- `database_key` must name a dedicated disposable database connection in your settings — this is the database that clones are materialized into and dropped from.
+- `database_key` must name a dedicated disposable database connection in your settings - this is the database that clones are materialized into and dropped from.
 
 ## 🚀 Installation
 

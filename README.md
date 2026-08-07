@@ -1,4 +1,4 @@
-# Agent Forge 🛠️
+# Agent Forge
 
 Agent Forge is a pnpm monorepo for building, testing, and shipping Model Context Protocol (MCP) servers and specialized agent tools. The workspace is centered on Drupal ecosystem intelligence, local codebase memory, and browser-based observation.
 
@@ -25,17 +25,23 @@ Deployable MCP servers:
 - `local-memory-search` - read-only local retrieval, context packs, and diagnostics.
 - `web-observe-capture` - browser screenshots and DOM/layout observation.
 
-## 🚀 Installation & Configuration
+### `standalone/`
+Standalone bundle distributions for standalone execution and publishing.
+
+### `skills/`
+Specialized agent skills and workflow blueprints for Drupal operations, testing, and architectural analysis.
+
+## Installation and Configuration
 
 ### For AI Agents (Automated Setup)
-If you are an AI Coding Agent, you can install and configure the Drupal-facing MCP servers for the user:
+If you are an AI Coding Agent, you can install and configure the MCP servers for the user:
 
-1. **Install Globally**: Run the following command to install the Drupal-facing server packages on the user's machine:
+1. **Install Globally**: Run the following command to install the server packages on the user's machine:
    ```bash
-   npm install -g @drupal-forge/server-codebase-introspect @drupal-forge/server-config-intelligence @drupal-forge/server-content-model @drupal-forge/server-operations-debug @drupal-forge/server-render-theming @drupal-forge/server-runtime-inspect @drupal-forge/server-testing @drupal-forge/server-web-observe-capture
+   npm install -g @drupal-forge/server-codebase-introspect @drupal-forge/server-config-intelligence @drupal-forge/server-content-model @drupal-forge/server-operations-debug @drupal-forge/server-render-theming @drupal-forge/server-runtime-inspect @drupal-forge/server-testing @drupal-forge/server-web-observe-capture @local-memory/indexer @local-memory/search
    ```
 
-   The optional controlled-mutation sandbox is installed separately and is **disabled by default** (enabling it is a separate, explicit decision — see `servers/drupal-sandbox/README.md`):
+   The optional controlled-mutation sandbox is installed separately and is **disabled by default** (enabling it is a separate, explicit decision - see `servers/drupal-sandbox/README.md`):
    ```bash
    npm install -g @drupal-forge/server-sandbox
    ```
@@ -46,7 +52,7 @@ If you are an AI Coding Agent, you can install and configure the Drupal-facing M
 
 ### Unified MCP Configuration (via npm/npx)
 
-Add the following block to your MCP client configuration (e.g. `claude_desktop_config.json` or Cursor settings) to enable all 9 servers immediately without downloading the source code:
+Add the following block to your MCP client configuration (e.g. `claude_desktop_config.json` or Cursor settings) to enable the servers immediately without downloading the source code:
 
 ```json
 {
@@ -78,6 +84,14 @@ Add the following block to your MCP client configuration (e.g. `claude_desktop_c
     "drupal-testing": {
       "command": "npx",
       "args": ["-y", "@drupal-forge/server-testing"]
+    },
+    "local-memory-indexer": {
+      "command": "npx",
+      "args": ["-y", "@local-memory/indexer"]
+    },
+    "local-memory-search": {
+      "command": "npx",
+      "args": ["-y", "@local-memory/search"]
     },
     "web-observe-capture": {
       "command": "npx",

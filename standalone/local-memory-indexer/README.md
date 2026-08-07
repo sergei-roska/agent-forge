@@ -11,18 +11,18 @@ process restarts via a SQLite checkpoint queue.
 
 ## ✨ Design Highlights
 
-- **Two-phase pipeline** — Phase 1 (*discovery*) scans files, fingerprints
+- **Two-phase pipeline** - Phase 1 (*discovery*) scans files, fingerprints
   changes, and enqueues chunks in SQLite. Phase 2 (*embedding*) batches vectors
   into LanceDB. Either phase can run alone.
-- **Per-project isolation** — each `project_path` gets its own LanceDB +
+- **Per-project isolation** - each `project_path` gets its own LanceDB +
   SQLite data directory under a shared data root. No cross-project federation.
-- **Incremental by default** — content fingerprints skip unchanged files unless
+- **Incremental by default** - content fingerprints skip unchanged files unless
   `force=true`.
-- **AST-aware chunking** — Tree-sitter for code; semantic chunking for docs
+- **AST-aware chunking** - Tree-sitter for code; semantic chunking for docs
   (Markdown, PDF, DOCX).
-- **Concurrency lock** — only one active run per project; duplicate
+- **Concurrency lock** - only one active run per project; duplicate
   `start_indexing` calls return the existing `run_id`.
-- **Graceful pause** — `pause_indexing` finishes the current embedding batch,
+- **Graceful pause** - `pause_indexing` finishes the current embedding batch,
   checkpoints state, and allows resumption via `start_indexing`.
 
 ## 🛡️ Security
@@ -49,12 +49,12 @@ projects you trust and only with absolute paths you control.
 | `project_path` | string | *(required)* | Absolute path to the project root. |
 | `phases` | string[] | `["discovery","embedding"]` | Run `"discovery"` only, `"embedding"` only, or both. |
 | `force` | boolean | `false` | Re-index all files; ignore change fingerprints. |
-| `include_globs` | string[] | — | Glob allowlist; index only matching paths (e.g. `["src/**/*.ts"]`). |
-| `exclude_globs` | string[] | — | Extra globs to exclude beyond built-in defaults. |
+| `include_globs` | string[] | - | Glob allowlist; index only matching paths (e.g. `["src/**/*.ts"]`). |
+| `exclude_globs` | string[] | - | Extra globs to exclude beyond built-in defaults. |
 | `max_file_size_kb` | integer | `512` | Skip files larger than this (KB). |
 | `batch_size` | integer | `15` | Phase 2 embedding batch size (default 15 for Gemini, 20 for Ollama). |
 | `enrich` | boolean | `true` | Generate chunk summary + tags via LLM before embedding. Requires Ollama; the run is refused if the model is unreachable, so pass `false` to index without it. |
-| `backend` | enum | `"gemini"` | Embedding backend: `"gemini"` or `"ollama"` (`"auto"` is a deprecated alias for `"gemini"`). No automatic fallback — see below. |
+| `backend` | enum | `"gemini"` | Embedding backend: `"gemini"` or `"ollama"` (`"auto"` is a deprecated alias for `"gemini"`). No automatic fallback - see below. |
 | `confirm_backend` | boolean | `false` | Required (`true`) to run any backend other than `"gemini"`. |
 | `priority` | enum | `"background"` | Embedding queue priority: `"user_focus"`, `"recent"`, or `"background"`. |
 
@@ -70,12 +70,12 @@ Embeddings come from Gemini (`gemini-embedding-2`) by default. There is **no fal
   call with `backend: "ollama"`, relay the returned `needs_confirmation` details to the
   user, then re-invoke with `confirm_backend: true`.
 - Requesting a backend that disagrees with the existing index fails with
-  `BACKEND_INDEX_MISMATCH`. Confirmation does not override this — run
+  `BACKEND_INDEX_MISMATCH`. Confirmation does not override this - run
   `delete_project_index` first, then re-index.
 
 Because indexing is **incremental**, the backend and model that produced a project's
 vectors are recorded in the `index_meta` table, and every subsequent run is validated
-against them — twice: once before starting (backend name), and again after probing the
+against them - twice: once before starting (backend name), and again after probing the
 live backend (actual model and vector dimension), which catches a change *within* one
 provider such as a different `EMBED_DIMENSION`. Nothing is written until both pass.
 
@@ -121,14 +121,14 @@ Provide at least one of `run_id` or `project_path`.
 ## 🤖 Model Stack & Strategy
 
 - **Embedding Model**: `gemini-embedding-2` via Google Gemini API (`backend="gemini"`) or OpenRouter (`backend="openrouter"`, model `google/gemini-embedding-2`). Key loaded from `GEMINI_API_KEY`/`GOOGLE_API_KEY` or `OPENROUTER_API_KEY`/`OPENAI_API_KEY`.
-- **Opt-in Local Model**: `qwen3-embedding:4b` via Ollama (`backend="ollama"`). Not a fallback — see [Backend selection](#backend-selection).
+- **Opt-in Local Model**: `qwen3-embedding:4b` via Ollama (`backend="ollama"`). Not a fallback - see [Backend selection](#backend-selection).
 - **Chunk Enrichment**: `granite4.1:3b` via Ollama.
 
 > [!IMPORTANT]
 > The search server must use the **same embedding model** that produced the index. Vector spaces are model-specific; switching models requires re-indexing. The model that produced each project's index is recorded in `index_meta` and enforced on every run.
 
 > [!WARNING]
-> An API key is required for cloud backends (`gemini` or `openrouter`). Without one, `start_indexing` fails with `EMBEDDING_BACKEND_UNAVAILABLE` — it does **not** quietly index with a local model instead.
+> An API key is required for cloud backends (`gemini` or `openrouter`). Without one, `start_indexing` fails with `EMBEDDING_BACKEND_UNAVAILABLE` - it does **not** quietly index with a local model instead.
 
 ## 🚀 Installation & Configuration
 
@@ -159,11 +159,11 @@ start_indexing(project_path: "/abs/path/to/project")
 | `LOCAL_VECTOR_SEARCH_DEFAULT_PROJECT` | `process.cwd()` | Default `project_path` when omitted by downstream tools. |
 | `EMBED_MODEL` | *(per-backend default)* | Model override. Defaults: `gemini-embedding-2` (Gemini), `google/gemini-embedding-2` (OpenRouter), `qwen3-embedding:4b` (Ollama). |
 | `EMBED_DIMENSION` | *(auto)* | Optional vector dimension override for Gemini (e.g. `3072`, `1536`, `768`). |
-| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | — | Google API key. Takes precedence over any key file. |
-| `OPENROUTER_API_KEY` / `OPENAI_API_KEY` | — | OpenRouter API key. Takes precedence over any key file. |
+| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | - | Google API key. Takes precedence over any key file. |
+| `OPENROUTER_API_KEY` / `OPENAI_API_KEY` | - | OpenRouter API key. Takes precedence over any key file. |
 | `GEMINI_MAX_RPM` | `90` | Maximum Requests Per Minute for Gemini rate limiter. |
 | `GEMINI_MAX_TPM` | `27000` | Maximum Tokens Per Minute for Gemini rate limiter. |
-| `GOOGLE_API_KEY_FILE` | — | Explicit path to a key file. |
+| `GOOGLE_API_KEY_FILE` | - | Explicit path to a key file. |
 | *(key file)* | `~/.config/agent-forge/gemini.key` | Default key file, shared with the search server. Legacy `~/.google_api_key` is still read, but last. |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama base URL. |
 | `ENRICH_MODEL` | `granite4.1:3b` | Chunk enrichment model override. |

@@ -27,7 +27,7 @@ MCP server for explaining Drupal's complex template resolution, preprocess chain
 
 ### Shared Optional Parameter
 
-All tools accept an optional **`project_root`** parameter — an absolute path to the Drupal project root. If omitted, the server falls back to the `DRUPAL_ROOT_DIR` or `DRUPAL_ROOT` environment variables, then auto-detects the root by walking up from `cwd`.
+All tools accept an optional **`project_root`** parameter - an absolute path to the Drupal project root. If omitted, the server falls back to the `DRUPAL_ROOT_DIR` or `DRUPAL_ROOT` environment variables, then auto-detects the root by walking up from `cwd`.
 
 ## 🚀 Installation & Configuration
 

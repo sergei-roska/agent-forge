@@ -11,7 +11,7 @@ Based on **Spec 05**, this server focuses on high-signal diagnostics while maint
 The server implements **10 core diagnostic tools**:
 
 ### Non-Bootstrap Logs
-- **`inspect_runtime_logs`**: Inspects runtime logs *without* requiring a Drupal bootstrap — CLI PHP, PHP-FPM, webserver, and container stderr across Lando, DDEV, Docker, and local environments. Use it when `debug_*` (Drush-backed) tools are unavailable. Parameters: `sources[]` (`php_cli` | `php_fpm` | `webserver` | `container`, default: all applicable), `lines` (tail, default 200, max 5000), `query` (substring filter), `severity` (keyword filter), `container_service` (service name for Lando/DDEV; required container name/id for Docker). Each source returns `status` of `READ` or `LOG_SOURCE_UNAVAILABLE` with a `detail` reason — a missing source is **never** reported as a clean, empty log.
+- **`inspect_runtime_logs`**: Inspects runtime logs *without* requiring a Drupal bootstrap - CLI PHP, PHP-FPM, webserver, and container stderr across Lando, DDEV, Docker, and local environments. Use it when `debug_*` (Drush-backed) tools are unavailable. Parameters: `sources[]` (`php_cli` | `php_fpm` | `webserver` | `container`, default: all applicable), `lines` (tail, default 200, max 5000), `query` (substring filter), `severity` (keyword filter), `container_service` (service name for Lando/DDEV; required container name/id for Docker). Each source returns `status` of `READ` or `LOG_SOURCE_UNAVAILABLE` with a `detail` reason - a missing source is **never** reported as a clean, empty log.
 
 ### Runtime & Health
 - **`debug_runtime_health`**: Composite health check across maintenance mode, pending DB/entity updates, and cron status. Returns `health_status` (`OK`/`WARNING`), `alerts[]`, and optionally `domains{}` and `next_steps[]`.
@@ -19,7 +19,7 @@ The server implements **10 core diagnostic tools**:
 - **`debug_environment_summary`**: Safe runtime snapshot returning `drupal_version` and `maintenance_mode` always. With `include_runtime_versions=true`, also returns `php_version`, `db_driver`, and `cache_backend_default`. No secrets or settings values are ever returned.
 
 ### System Logs & State
-- **`debug_watchdog`**: Queries the watchdog DB table. Returns rows with fields: `event_id`, `timestamp`, `severity` (int), `type`, `message` (rendered, HTML-stripped). Supports filtering by `wid` (exact entry lookup), `severity` (exact syslog level 0–7), `type`, `query` (LIKE on message), `since`, `until`, `uid`, `request_id`. Default limit 50, max 1000. Results ordered by `wid DESC`.
+- **`debug_watchdog`**: Queries the watchdog DB table. Returns rows with fields: `event_id`, `timestamp`, `severity` (int), `type`, `message` (rendered, HTML-stripped). Supports filtering by `wid` (exact entry lookup), `severity` (exact syslog level 0-7), `type`, `query` (LIKE on message), `since`, `until`, `uid`, `request_id`. Default limit 50, max 1000. Results ordered by `wid DESC`.
 - **`debug_state_system`**: Reads Drupal state keys from an allowlist. Non-allowlisted keys are silently dropped. Supports direct key lookup, prefix scan, and preset profiles (`cron`, `maintenance`, `update`).
 
 ### Background Tasks
@@ -50,14 +50,14 @@ Query watchdog DB logs for errors, PHP exceptions, or cron failures.
 |---|---|---|---|
 | `project_root` | string | No | See [Common Parameter](#common-parameter). |
 | `wid` | number | No | Exact watchdog row ID. When set, all other filters are ignored. |
-| `severity` | string | No | Exact syslog level as string: `"0"`=emergency … `"3"`=error … `"7"`=debug. Exact match only — no range filtering. |
+| `severity` | string | No | Exact syslog level as string: `"0"`=emergency ... `"3"`=error ... `"7"`=debug. Exact match only - no range filtering. |
 | `type` | string | No | Log channel. Exact match. Examples: `php`, `system`, `cron`. |
 | `query` | string | No | Substring match on the rendered message (SQL `LIKE`). |
 | `since` | string | No | Minimum timestamp. Unix int or `strtotime` expression (e.g. `"-1 day"`). |
 | `until` | string | No | Maximum timestamp. Unix int or `strtotime` expression. |
 | `uid` | number | No | Drupal user ID. Exact match. |
 | `request_id` | string | No | HTTP request ID. Only applied when the `watchdog` table has a `request_id` column. |
-| `limit` | number | No | Max rows (1–1000). Default `50`. Results ordered by `wid DESC`. |
+| `limit` | number | No | Max rows (1-1000). Default `50`. Results ordered by `wid DESC`. |
 
 **Output fields per row:** `event_id` (int), `timestamp` (ISO-8601), `severity` (int), `type` (string), `message` (rendered, HTML-stripped).
 
@@ -94,9 +94,9 @@ Report cron execution status and lock state.
 **Output fields:** `last_run` (ISO-8601 or `null`), `status` (`OK` / `NEVER_RUN` / `STALE_OVER_24H`), `is_running` (bool, cooperative lock probe).
 
 > **Note on `status` values:**
-> - `OK` — cron ran within the last 24 hours.
-> - `NEVER_RUN` — `system.cron_last` state key is absent or zero.
-> - `STALE_OVER_24H` — last run was more than 86 400 seconds ago.
+> - `OK` - cron ran within the last 24 hours.
+> - `NEVER_RUN` - `system.cron_last` state key is absent or zero.
+> - `STALE_OVER_24H` - last run was more than 86 400 seconds ago.
 
 ---
 
@@ -130,7 +130,7 @@ Detect pending `hook_update_N` and entity definition updates.
 | `include_pending` | boolean | No | When `true`, adds a `details` map with pending update hook numbers keyed by module name. |
 | `include_failed` | boolean | No | Reserved for future use. Currently has no effect. |
 
-**Output fields:** `pending_schema_updates` (object — module name → array of pending update numbers), `pending_entity_updates` (bool). Plus `details` (object) when `include_pending=true`.
+**Output fields:** `pending_schema_updates` (object - module name → array of pending update numbers), `pending_entity_updates` (bool). Plus `details` (object) when `include_pending=true`.
 
 ---
 
@@ -190,7 +190,7 @@ Aggregate health check: maintenance mode, pending schema/entity updates, and cro
 
 Cross-domain failure scan. Checks watchdog (exact severity match at `severity_threshold`), stale queues (items older than 24 h), cron (non-OK status), and pending updates.
 
-> **Known limitation:** Watchdog severity filtering is an exact match, not a range. To catch all error-or-worse events, call multiple times with different `severity_threshold` values (0–3) or use `debug_watchdog` directly.
+> **Known limitation:** Watchdog severity filtering is an exact match, not a range. To catch all error-or-worse events, call multiple times with different `severity_threshold` values (0-3) or use `debug_watchdog` directly.
 
 **Input parameters:**
 
@@ -198,7 +198,7 @@ Cross-domain failure scan. Checks watchdog (exact severity match at `severity_th
 |---|---|---|---|
 | `project_root` | string | No | See [Common Parameter](#common-parameter). |
 | `since` | string | No | Time floor for the watchdog scan. Unix int or `strtotime` expression (e.g. `"-1 day"`). |
-| `severity_threshold` | number | No | Watchdog severity level to match. Exact match only. Default `3` (error). 0=emergency … 7=debug. |
+| `severity_threshold` | number | No | Watchdog severity level to match. Exact match only. Default `3` (error). 0=emergency ... 7=debug. |
 | `domains` | string[] | No | Subsystems to include: `watchdog`, `queues`, `cron`, `updates`. Default: all four. |
 
 **Output fields:** `total_failures` (int), `failures` (array of `{domain, timestamp?, message, type?, last_run?, details?}`).

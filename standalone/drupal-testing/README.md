@@ -2,7 +2,7 @@
 
 MCP server for safe Drupal test discovery, deterministic changeset-to-test selection, bounded scaffolding, allowlisted execution, quality checks, and artifact collection.
 
-It reports technical execution evidence only. It never decides whether a failing test is a meaningful TDD Red and never assigns requirement-level verdicts — those remain skill responsibilities.
+It reports technical execution evidence only. It never decides whether a failing test is a meaningful TDD Red and never assigns requirement-level verdicts - those remain skill responsibilities.
 
 ## ✨ Features
 
@@ -10,7 +10,7 @@ It reports technical execution evidence only. It never decides whether a failing
 - **Deterministic Selection**: Maps normalized changeset and reference evidence to focused tests, fallback suites, confidence, and uncovered surfaces.
 - **Bounded Scaffolding**: Generates ledger-backed PHPUnit/JS skeletons and content-model fixture code; workspace writes require explicit opt-in.
 - **Allowlisted Execution**: Runs structured PHPUnit or package-script targets via `spawn` with argument arrays (`shell: false`) under Local, Lando, or DDEV.
-- **Read-Only Quality Gates**: PHPCS, PHPStan, Drupal Check, Rector dry-run, Twig CS, ESLint, Stylelint, Composer validate/audit — never autofix.
+- **Read-Only Quality Gates**: PHPCS, PHPStan, Drupal Check, Rector dry-run, Twig CS, ESLint, Stylelint, Composer validate/audit - never autofix.
 - **Artifact Provenance**: Persists bounded run manifests under a project-scoped artifact root, keyed by `test_run_id`.
 - **Credential Safety**: Database-backed tests require an allowlisted `SIMPLETEST_DB` fingerprint; output and artifacts redact secrets.
 
@@ -29,7 +29,7 @@ It reports technical execution evidence only. It never decides whether a failing
 
 ### Shared Required Parameter
 
-Every tool requires **`project_root`** — an absolute path to the Drupal project root (the directory containing `composer.json`). Unlike bootstrap-based servers, there is no `cwd` fallback: the caller must always supply it.
+Every tool requires **`project_root`** - an absolute path to the Drupal project root (the directory containing `composer.json`). Unlike bootstrap-based servers, there is no `cwd` fallback: the caller must always supply it.
 
 ## 🚀 Installation & Configuration
 
@@ -123,7 +123,7 @@ Follow this walkthrough to explore capability inspection, discovery, selection, 
 ### Phase 4: Execute & Collect Evidence
 
 6. **`run_test`** with an allowlisted structured target (`test_level` plus `test_path` / `filter` / `group` / `package_script` as appropriate).
-   - *Discovery:* A `test_run_id` and technical `execution_outcome` (`PASSED`, `ASSERTION_FAILED`, `COMPILE_ERROR`, …). TDD Red/Green and requirement verdicts stay with the skill.
+   - *Discovery:* A `test_run_id` and technical `execution_outcome` (`PASSED`, `ASSERTION_FAILED`, `COMPILE_ERROR`, ...). TDD Red/Green and requirement verdicts stay with the skill.
 
 7. **`run_quality_checks`** with `checks` such as `["phpcs", "phpstan"]` and optional `changed_lines`.
    - *Discovery:* `new_or_changed_findings` vs `affected_existing_findings`; missing tools and unverified scope remain explicit.
