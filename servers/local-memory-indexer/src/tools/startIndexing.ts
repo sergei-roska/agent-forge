@@ -9,10 +9,7 @@ export function makeStartIndexingTool(coordinator: RunCoordinator): ToolDefiniti
   return {
     name: 'start_indexing',
     description:
-      'Start async indexing: discovery (scan/chunk → SQLite), embedding (vectors → LanceDB). Returns run_id; poll get_indexing_status. ' +
-      'Embeds with Gemini by default and never falls back to a local model on its own: if Gemini is unavailable this fails with ' +
-      'EMBEDDING_BACKEND_UNAVAILABLE and nothing is started. Running on Ollama requires backend="ollama" plus confirm_backend=true, ' +
-      'and only for a project whose index is already Ollama-based — ask the user before confirming.',
+      'Start async indexing run; returns run_id (poll get_indexing_status). Default backend=gemini with NO silent fallback. Use when index_status/search says vectors missing or user requests reindex. Do NOT use for search queries; ollama/other backends require confirm_backend=true after asking the user.',
     inputSchema: startIndexingInputShape,
 
     handler: async (rawArgs) => {

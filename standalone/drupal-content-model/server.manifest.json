@@ -2,8 +2,11 @@
   "id": "drupal-content-model",
   "name": "drupal-content-model",
   "version": "0.1.0",
-  "description": "Drupal content model: bundles, fields, entity references, display modes, revision, translation, moderation.",
+  "description": "Editorial content architecture over live Drupal: node/media/taxonomy models, field usage across bundles, entity-reference graphs, display modes, revision/translation/moderation. Source of truth = runtime, framed for structural editorial questions. Use for 'how is content modeled / what references what / is this moderated'. NOT for raw entity-type registry dumps (→ drupal-runtime-inspect), config YAML drift (→ drupal-config-intelligence), or blast-radius code references (→ drupal-codebase-introspect:trace_code_references).",
   "domain": "content-architecture",
-  "source_of_truth": "runtime"
+  "source_of_truth": "runtime",
+  "related_servers": [
+    "drupal-runtime-inspect",
+    "drupal-config-intelligence"
+  ]
 }
-

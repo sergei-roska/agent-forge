@@ -1,6 +1,6 @@
 {
   "name": "@drupal-forge/server-web-observe-capture",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -22,5 +22,6 @@
     "playwright": "^1.60.0",
     "pngjs": "^7.0.0",
     "pixelmatch": "^6.0.0"
-  }
+  },
+  "description": "Headless browser observation: screenshots, DOM excerpts, layout, baseline compare (not theme registry)"
 }

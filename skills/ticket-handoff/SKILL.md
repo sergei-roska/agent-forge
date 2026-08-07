@@ -1,6 +1,11 @@
 ---
 name: ticket-handoff
-description: Draft a concise tracker (e.g. Jira) update from a completed validation artifact — requirement verdicts at their current revision, blockers, the validation_run_id, artifact/PR links, and residual human decisions. Drafting is local and safe; posting comments, transitions, assignments, or links are external writes that require explicit user approval. Use after dev-validatecode produces a report and the human wants to communicate status to the tracker.
+description: >-
+  Активируется при: Jira/tracker update after validation, handoff comment, validation_run_id
+  status, blockers summary for humans. Предназначен для draft-only tracker update from
+  code-validation-report.md. Posting/transitions need explicit approval. НЕ активировать
+  для: re-running validation (→ dev-validatecode), branch/PR/CI ship mechanics
+  (→ dev-shipcode), or inventing verdicts without an artifact.
 ---
 
 # Ticket Handoff (Project-Policy Layer)

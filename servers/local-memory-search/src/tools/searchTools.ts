@@ -14,7 +14,7 @@ export function makeSearchHybridTool(engine: SearchEngine): ToolDefinition {
   return {
     name: 'search_hybrid',
     description:
-      'Search indexed chunks: vector ANN + BM25 fused via RRF. Default tool for mixed concept + identifier queries. Falls back to keyword-only if vectors unavailable.',
+      'Default retrieval: vector ANN + BM25 RRF. Falls back to keyword-only if vectors unavailable. Use for mixed concept+identifier queries. Do NOT use for exact symbol-only (→ search_keyword) or pure conceptual when vectors confirmed (→ search_semantic).',
     inputSchema: searchHybridShape,
     handler: async (raw) => {
       const parsed = SearchHybridSchema.safeParse(raw);
@@ -49,7 +49,7 @@ export function makeSearchHybridTool(engine: SearchEngine): ToolDefinition {
 export function makeSearchSemanticTool(engine: SearchEngine): ToolDefinition {
   return {
     name: 'search_semantic',
-    description: 'Vector ANN search only (no BM25). Use for conceptual/natural-language queries. Requires embedded vectors.',
+    description: 'Vector-only ANN. Use for natural-language conceptual queries when vectors exist. Do NOT use without embeddings (check index_status/health_check first).',
     inputSchema: searchSemanticShape,
     handler: async (raw) => {
       const parsed = SearchSemanticSchema.safeParse(raw);
@@ -78,7 +78,7 @@ export function makeSearchSemanticTool(engine: SearchEngine): ToolDefinition {
 export function makeSearchKeywordTool(engine: SearchEngine): ToolDefinition {
   return {
     name: 'search_keyword',
-    description: 'BM25/FTS keyword search only (no vectors). Use for exact names, symbols, literals. Falls back to SQLite LIKE if FTS missing.',
+    description: 'BM25/FTS exact names/symbols/literals. Falls back to SQLite LIKE if FTS missing. Use for machine names, FQCN fragments, hook names. Do NOT use for fuzzy conceptual similarity.',
     inputSchema: searchKeywordShape,
     handler: async (raw) => {
       const parsed = SearchKeywordSchema.safeParse(raw);

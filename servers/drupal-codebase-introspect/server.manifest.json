@@ -1,10 +1,16 @@
 {
   "id": "drupal-codebase-introspect",
   "name": "Drupal Codebase Introspect",
-  "description": "Static analysis: map hooks, services, plugins, routes, forms to source files.",
+  "description": "Static filesystem analysis of Drupal custom code: locate hook/service/plugin/route/form/preprocess/Drush definitions in PHP/YAML, classify git changesets into Drupal surfaces, and trace blast-radius reference edges. Source of truth = codebase (no bootstrap required). Use when the question is WHERE code is defined or WHO references a symbol. NOT for live registered state (→ drupal-runtime-inspect), editorial field/bundle graphs (→ drupal-content-model), config active/sync drift (→ drupal-config-intelligence), or call-graph paths in the vector index (→ local-memory-search:trace_path).",
   "version": "0.1.0",
   "capabilities": {
     "tools": true
   },
-  "domain": "codebase"
+  "domain": "codebase",
+  "source_of_truth": "codebase",
+  "related_servers": [
+    "drupal-runtime-inspect",
+    "drupal-testing",
+    "local-memory-search"
+  ]
 }

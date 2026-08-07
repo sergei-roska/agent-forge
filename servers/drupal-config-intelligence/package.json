@@ -1,8 +1,8 @@
 {
   "name": "@drupal-forge/server-config-intelligence",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
-  "description": "MCP server for Drupal configuration lifecycle (Spec 03)",
+  "description": "Drupal config lifecycle: active/sync drift, dependencies, splits, recipes, deploy risk (not hook_update_N or ops triage)",
   "type": "module",
   "bin": {
     "server-config-intelligence": "dist/index.js"

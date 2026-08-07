@@ -1,6 +1,11 @@
 ---
 name: drupal-sdc-workflow
-description: Design, create, compose, override, and validate Drupal Single-Directory Components using schema-first contracts, isolated Twig context, and risk-based theming decisions. Use when adding or changing `components/`, `*.component.yml`, SDC Twig composition, or SDC asset/override behavior.
+description: >-
+  Активируется при: components/, *.component.yml, SDC Twig compose/override, props/slots,
+  libraryOverrides, replaces, SDC schema-first authoring. Предназначен для design/create/
+  compose/validate Single-Directory Components. НЕ активировать для: wrong-template
+  diagnosis of legacy theme hooks (→ render-path-debugger), cacheability audits
+  (→ cacheability-access-auditor), or generic Drush module scaffold (→ drupal-cli-scaffold).
 ---
 
 # Drupal Single-Directory Components Workflow

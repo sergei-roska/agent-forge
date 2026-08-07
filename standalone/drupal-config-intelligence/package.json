@@ -1,6 +1,6 @@
 {
   "name": "@drupal-forge/server-config-intelligence",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -19,5 +19,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "latest"
-  }
+  },
+  "description": "Drupal config lifecycle: active/sync drift, dependencies, splits, recipes, deploy risk (not hook_update_N or ops triage)"
 }

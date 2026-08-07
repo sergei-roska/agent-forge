@@ -1,6 +1,6 @@
 {
   "name": "@drupal-forge/server-runtime-inspect",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "type": "module",
   "bin": {
     "server-runtime-inspect": "dist/index.js"
@@ -18,5 +18,6 @@
   "devDependencies": {
     "@types/node": "^25.9.2",
     "typescript": "^6.0.3"
-  }
+  },
+  "description": "Live Drupal runtime truth via Drush/APIs: registered entity types, fields, modules, routes, services, plugins"
 }

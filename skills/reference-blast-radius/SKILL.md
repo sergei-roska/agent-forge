@@ -1,3 +1,14 @@
+---
+name: reference-blast-radius
+description: >-
+  Активируется при: before delete/rename/remove field, bundle, vocabulary, content type,
+  media type; "что сломается", impact analysis, dependency check, unused field?, safe to
+  delete?, type change blast radius. Предназначен для evidenced impact + coverage gaps
+  (report-only). НЕ активировать для: writing/running hook_update_N (→ update-hook-safety),
+  config object delete deps only (→ trace_config_dependencies / config-deploy-gate),
+  code-only deprecation scans (→ deprecation-assistant).
+---
+
 # Drupal Reference Blast Radius
 
 Before deleting or changing a field, bundle, vocabulary, or content type, enumerate the

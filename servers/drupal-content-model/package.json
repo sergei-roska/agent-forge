@@ -1,7 +1,7 @@
 {
   "name": "@drupal-forge/server-content-model",
-  "version": "0.1.8",
-  "description": "Drupal Content Model MCP Server",
+  "version": "0.1.9",
+  "description": "Editorial Drupal content architecture: bundles, field usage, reference graphs, display/revision/translation/moderation",
   "type": "module",
   "bin": {
     "server-content-model": "dist/index.js"

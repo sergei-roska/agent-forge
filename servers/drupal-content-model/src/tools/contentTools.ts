@@ -56,7 +56,7 @@ export const inspectMediaTypesTool = (rootDir: string): ToolDefinition => ({
 
 export const inspectTaxonomyModelsTool = (rootDir: string): ToolDefinition => ({
   name: 'inspect_taxonomy_models',
-  description: 'List taxonomy vocabularies. Requires the taxonomy module. Returns: vocabulary (machine_name), label. Use before term count or entity-reference analysis.',
+  description: 'List taxonomy vocabularies for editorial model entry. Requires the taxonomy module. Returns: vocabulary (machine_name), label. Use before term count or entity-reference analysis. Do NOT use for a quick runtime existence check only (→ drupal-runtime-inspect:inspect_vocabularies).',
   inputSchema: {
     ...SharedArgsSchema.shape,
     limit: PaginationArgsSchema.shape.limit.describe('Max vocabularies to return. Integer 1–1000. Default 50.'),
@@ -82,7 +82,7 @@ export const inspectTaxonomyModelsTool = (rootDir: string): ToolDefinition => ({
 
 export const inspectFieldUsageTool = (rootDir: string): ToolDefinition => ({
   name: 'inspect_field_usage',
-  description: 'List fields on an entity type. With bundle: returns name, type, label, bundle for each field on that bundle. Without bundle: aggregates across all bundles using the field map and returns name, type, label, bundles[] for each field. Use to find where a field is used or to enumerate all fields on a bundle.',
+  description: 'Enumerate fields on an entity type with editorial usage: with bundle → fields on that bundle; without → aggregate field map with bundles[]. Returns name, type, label, bundle or bundles[]. Use to find WHERE a field is used or inventory fields for architecture. Do NOT use for a raw FieldDefinition API dump only (→ inspect_fields) or for outgoing reference targets (→ inspect_reference_graph).',
   inputSchema: {
     ...SharedArgsSchema.shape,
     limit: PaginationArgsSchema.shape.limit.describe('Max fields to return. Integer 1–1000. Default 50.'),
@@ -111,7 +111,7 @@ export const inspectFieldUsageTool = (rootDir: string): ToolDefinition => ({
 
 export const inspectReferenceGraphTool = (rootDir: string): ToolDefinition => ({
   name: 'inspect_reference_graph',
-  description: 'List outgoing reference fields from entity bundles. Scans entity_reference, entity_reference_revisions, image, and file field types. Returns: bundle, field (machine_name), type (field type), target_type (entity type id), target_bundles (array of allowed bundles or "all"). Use to map content relationships (node→media, node→taxonomy, etc.).',
+  description: 'Outgoing reference/image/file edges: field → target_type/target_bundles. Scans entity_reference, entity_reference_revisions, image, and file field types. Returns: bundle, field, type, target_type, target_bundles. Use for content relationship maps (node→media, node→term). Do NOT use for config dependency graphs (→ trace_config_dependencies) or code reference edges (→ trace_code_references).',
   inputSchema: {
     entity_type_id: z.string().describe('Source entity type machine_name. Required. Examples: node, media, taxonomy_term.'),
     bundle: z.string().optional().describe('Source bundle machine_name to scope the scan (e.g. "article"). Omit to scan all bundles of the entity type.'),
@@ -129,7 +129,7 @@ export const inspectReferenceGraphTool = (rootDir: string): ToolDefinition => ({
 
 export const summarizeEditorialModelTool = (rootDir: string): ToolDefinition => ({
   name: 'summarize_editorial_model',
-  description: 'Get a high-level editorial architecture snapshot for an entity domain. Composes inspect_content_types, inspect_reference_graph, and inspect_moderation internally. Returns: domain, bundle ("all" if not scoped), bundles_count, reference_edges (total count), moderation (object with moderated, workflow, states), top_references (up to 10 reference edges). Call first for a site architecture overview.',
+  description: 'High-level editorial snapshot (bundles, refs, moderation). Composes inspect_content_types, inspect_reference_graph, and inspect_moderation. Returns: domain, bundle, bundles_count, reference_edges, moderation, top_references. Use FIRST for architecture overview. Do NOT use as a deep field inventory substitute (→ inspect_field_usage).',
   inputSchema: {
     entity_type_id: z.string().describe('Entity domain machine_name. Required. Examples: node, media.'),
     bundle: z.string().optional().describe('Scope to one specific bundle machine_name (e.g. "article"). Omit for a domain-wide summary across all bundles.'),
@@ -200,7 +200,7 @@ export const inspectTranslationTool = (rootDir: string): ToolDefinition => ({
 
 export const inspectModerationTool = (rootDir: string): ToolDefinition => ({
   name: 'inspect_moderation',
-  description: 'Check content moderation workflow assignment for an entity type + bundle pair. Requires the content_moderation module; returns moderated: false immediately if module is absent. With bundle: returns moderated (boolean), workflow (machine_name of the assigned workflow), states (string[] of state ids). Without bundle: always returns moderated: false — provide bundle to get meaningful results.',
+  description: 'Content moderation workflow assignment for entity_type+bundle. Requires content_moderation; returns moderated:false if absent. With bundle: moderated, workflow, states[]. Without bundle: always moderated:false — provide bundle for meaningful results. Use for workflow/states questions. Do NOT use for revisionable entity-type flags alone (→ inspect_revisioning).',
   inputSchema: {
     entity_type_id: z.string().describe('Entity type machine_name. Required. Examples: node.'),
     bundle: z.string().optional().describe('Bundle machine_name. Strongly recommended — without it the tool always returns moderated: false because workflow assignment is per-bundle (e.g. "article").'),

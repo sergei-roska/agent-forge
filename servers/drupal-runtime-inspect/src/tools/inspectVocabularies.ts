@@ -3,7 +3,7 @@ import { RuntimeResolver } from '../runtime/runtimeResolver.js';
 
 export const inspectVocabulariesTool = (rootDir: string): ToolDefinition => ({
   name: 'inspect_vocabularies',
-  description: 'List taxonomy vocabularies. Returns vid and name. Use before term or reference field analysis.',
+  description: 'List live taxonomy vocabularies (vid, name). Use for a quick existence check. Do NOT use as the editorial taxonomy model entrypoint before reference analysis (→ content-model:inspect_taxonomy_models).',
   inputSchema: SharedArgsSchema.shape,
   handler: async (args) => {
     const resolver = new RuntimeResolver(rootDir);

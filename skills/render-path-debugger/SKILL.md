@@ -1,3 +1,15 @@
+---
+name: render-path-debugger
+description: >-
+  Активируется при: wrong template, wrong markup, empty region, missing theme suggestion,
+  preprocess variables missing, library not attached, block in wrong region, "почему так
+  рендерится", Twig override not winning, SDC not appearing (diagnose only). Предназначен
+  для render-path diagnosis via render-theming (+ web-observe when pixels/DOM matter).
+  НЕ активировать для: cache context/tag security mismatches (→ cacheability-access-auditor),
+  SDC authoring workflow (→ drupal-sdc-workflow), site-wide outage triage (→ incident-triage),
+  implementing Twig/theme fixes.
+---
+
 # Drupal Render Path Debugger
 
 Answer "why is this rendering the wrong template / the wrong markup / no markup at

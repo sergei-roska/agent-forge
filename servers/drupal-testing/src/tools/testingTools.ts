@@ -36,7 +36,7 @@ export const testingTools: ToolDefinition[] = [
   {
     name: 'inspect_test_environment',
     description:
-      'Inspect independent Unit, Kernel, Functional, FunctionalJavascript, JavaScript, and quality-tool capabilities. Returns exact missing prerequisites and a safe test DB fingerprint; it does not infer a Drupal runtime rung.',
+      'Capability matrix for Unit/Kernel/Functional/JS + quality tools + safe test DB fingerprint. Returns exact missing prerequisites; does not infer a Drupal runtime rung. Use before run_test. Do NOT use as a Drupal site health summary (→ debug_environment_summary / debug_runtime_health).',
     inputSchema: InspectEnvironmentSchema.shape,
     handler: async (args: any) => {
       const projectRoot = await resolveProjectRoot(args.project_root);
@@ -76,7 +76,7 @@ export const testingTools: ToolDefinition[] = [
   {
     name: 'select_tests_for_changeset',
     description:
-      'Deterministically select focused tests and module fallbacks from normalized drupal-codebase-introspect changeset/reference evidence. Reports unsupported dynamic references and affected surfaces with no known test.',
+      'Deterministic focused test selection from normalized changeset + optional reference_edges. Reports unsupported dynamic references and surfaces without known tests. Use AFTER classify_changeset (± trace_code_references). Do NOT use without changeset evidence and do not invent edges.',
     inputSchema: SelectTestsSchema.shape,
     handler: async (args: any) => {
       const projectRoot = await resolveProjectRoot(args.project_root);
@@ -181,7 +181,7 @@ export const testingTools: ToolDefinition[] = [
   {
     name: 'run_test',
     description:
-      'Execute one allowlisted structured PHPUnit or JavaScript target and persist a test_run_id. Returns technical execution outcome only; VALID_RED/GREEN and requirement verdicts remain skill responsibilities.',
+      'Execute one allowlisted structured test target; returns technical outcome + test_run_id only. Use after scaffold/select. Do NOT use for VALID_RED/GREEN verdicts (→ skill dev-testcode) or quality analyzers (→ run_quality_checks).',
     inputSchema: RunTestSchema.shape,
     handler: async (args: any) => {
       const projectRoot = await resolveProjectRoot(args.project_root);
@@ -213,7 +213,7 @@ export const testingTools: ToolDefinition[] = [
   {
     name: 'run_quality_checks',
     description:
-      'Run allowlisted read-only quality analyzers without autofix. Findings are classified against caller-supplied changed-line metadata; unscoped findings remain explicit.',
+      'Allowlisted read-only quality analyzers (no autofix). Findings classified against caller-supplied changed_lines; unscoped findings remain explicit. Use for static findings scoped to changed_lines. Do NOT use for PHPUnit execution (→ run_test).',
     inputSchema: RunQualityChecksSchema.shape,
     handler: async (args: any) => {
       const projectRoot = await resolveProjectRoot(args.project_root);

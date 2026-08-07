@@ -45,7 +45,7 @@ function getInstances(rootDir: string) {
 
 export const listCustomModulesTool = (rootDir: string): ToolDefinition => ({
   name: 'list_custom_modules',
-  description: 'List custom modules (modules/custom/). Returns machine_name, name, description, path, package. Use before module-scoped searches.',
+  description: 'List filesystem custom modules under modules/custom/ (machine_name, path, package). Use when orienting custom code or narrowing a static scan. Do NOT use to check whether a module is enabled at runtime (→ drupal-runtime-inspect:inspect_modules).',
   inputSchema: {
     query: z.string().optional().describe('Filter by machine_name or name substring (case-insensitive).'),
   } as any,
@@ -89,7 +89,7 @@ export const findHookImplementationsTool = (rootDir: string): ToolDefinition => 
 
 export const findServiceDefinitionsTool = (rootDir: string): ToolDefinition => ({
   name: 'find_service_definitions',
-  description: 'Search *.services.yml. Returns service_id, class (FQCN), file_path (path to the .services.yml file, not the PHP class), tags, module, confidence. Use to resolve container services to code.',
+  description: 'Static scan of *.services.yml → service_id, class FQCN, file_path. Use when you need the DEFINING YAML/class path without bootstrap. Do NOT use for live DI container resolution (→ inspect_services) or blast-radius who-uses (→ trace_code_references).',
   inputSchema: {
     service_id: z.string().optional().describe('Exact service ID (equality match). Example: entity_type.manager.'),
     class_name: z.string().optional().describe('Substring of PHP class FQCN (case-sensitive). Example: NodeStorage.'),
@@ -175,7 +175,7 @@ export const findFormClassesTool = (rootDir: string): ToolDefinition => ({
 
 export const findControllerHandlersTool = (rootDir: string): ToolDefinition => ({
   name: 'find_controller_handlers',
-  description: 'Map *.routing.yml entries to controller class, method, PHP file_path, confidence. method falls back to "__invoke" when not specified in routing.yml. file_path is "unknown (static lookup failed)" when the controller class cannot be matched via PHP scan.',
+  description: 'Map *.routing.yml → controller class/method/PHP file. Use for static route→code mapping. Do NOT use for the live Symfony route table (→ inspect_routes).',
   inputSchema: {
     route_name: z.string().optional().describe('Exact route name (equality match). Example: entity.node.canonical.'),
     path: z.string().optional().describe('URL path substring (case-sensitive). Example: /admin/config.'),
@@ -197,7 +197,7 @@ export const findControllerHandlersTool = (rootDir: string): ToolDefinition => (
 
 export const findPreprocessFunctionsTool = (rootDir: string): ToolDefinition => ({
   name: 'find_preprocess_functions',
-  description: 'Find OWNER_preprocess_HOOK functions (from both modules and themes). Returns function_name, file_path, line, owner (prefix before "_preprocess_"), confidence.',
+  description: 'Static PHP scan for OWNER_preprocess_HOOK in modules/themes. Use when bootstrap is unavailable or you need a full filesystem preprocess inventory. Do NOT use for active theme-registry preprocess order (→ drupal-render-theming:find_preprocess_chain).',
   inputSchema: {
     hook: z.string().optional().describe('Substring matched anywhere in the full function name. Examples: node, page, field.'),
     theme: z.string().optional().describe('Owner name prefix (module or theme machine_name). Matches functions whose name starts with "<theme>_". Examples: olivero, my_module.'),
@@ -240,7 +240,7 @@ export const findDrushCommandsTool = (rootDir: string): ToolDefinition => ({
 
 export const traceRuntimeToCodeTool = (rootDir: string): ToolDefinition => ({
   name: 'trace_runtime_to_code',
-  description: 'Resolve a single runtime symbol (route/service/hook/preprocess/plugin/form_class) to ranked DEFINING code locations. Delegates to domain-specific resolvers. Prefer domain-specific tools when symbol type is certain. NOT the same as trace_code_references, which traces the opposite direction — who REFERENCES a target across the codebase (blast radius).',
+  description: 'Resolve ONE runtime symbol (route|service|hook|preprocess|plugin|form_class) to ranked DEFINING code locations. Use when the symbol kind is known and you need the defining path. Do NOT use for who-references/blast-radius (→ trace_code_references) or live existence checks (→ drupal-runtime-inspect).',
   inputSchema: {
     domain: z.enum(['route', 'service', 'hook', 'preprocess', 'plugin', 'form_class']).describe(
       'Symbol kind: ' +
@@ -277,8 +277,9 @@ export const classifyChangesetTool = (rootDir: string): ToolDefinition => ({
     '({ path, status, surfaces[], changed_symbols[], changed_lines[] }) suitable for passing ' +
     "verbatim as drupal-testing:select_tests_for_changeset's `changeset`, plus required/optional " +
     'specialist routes. This reports classification facts only — comparing them against the spec ' +
-    "allowed/do-not-touch scope is the caller's job. Distinct from trace_code_references (edges) and " +
-    'trace_runtime_to_code (runtime symbol → code).',
+    "allowed/do-not-touch scope is the caller's job. Use at the start of TDD/validate pipelines on " +
+    'staged/worktree/range. Do NOT use to select tests (→ select_tests_for_changeset) or to produce ' +
+    'reference edges (→ trace_code_references).',
   inputSchema: {
     mode: z.enum(['staged', 'worktree', 'range']).default('worktree').describe(
       'staged = git diff --cached; worktree = unstaged working tree + untracked; range = base..head diff.',
@@ -322,8 +323,9 @@ export const traceCodeReferencesTool = (rootDir: string): ToolDefinition => ({
     'Returns ReferenceEdge[] ({ source, target, edge_type, confidence, evidence }) suitable for ' +
     "passing as drupal-testing:select_tests_for_changeset's `reference_edges`, plus unsupported " +
     'dynamic references and bounded-coverage warnings. It never claims a complete dependency graph. ' +
-    'Distinct from trace_runtime_to_code, which resolves a single runtime symbol to its defining code ' +
-    '(the opposite direction).',
+    'Use before delete/rename and as evidence for select_tests_for_changeset. Do NOT use for ' +
+    'call-graph paths between PHP symbols in the vector index (→ local-memory-search:trace_path) or ' +
+    'config dependency graphs in active storage (→ trace_config_dependencies).',
   inputSchema: {
     targets: z.array(z.string().min(1)).min(1).describe(
       'Identifiers/paths to trace references TO. Examples: "node_insert" (hook), "entity_type.manager" ' +

@@ -1,8 +1,8 @@
 {
   "name": "@drupal-forge/server-codebase-introspect",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
-  "description": "MCP server for Drupal codebase introspection and mapping (Spec 04)",
+  "description": "Static Drupal codebase analysis: hooks/services/plugins/routes → source, changeset classification, blast-radius references (not live runtime state)",
   "type": "module",
   "bin": {
     "server-codebase-introspect": "dist/index.js"

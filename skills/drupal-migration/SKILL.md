@@ -1,6 +1,11 @@
 ---
 name: drupal-migration
-description: Build and manage Drupal 10/11 content migrations using the Migrate API, including legacy Drupal 7 imports via `migrate_drupal`. Use when importing data from an external source or a legacy Drupal site, writing custom source/process/destination plugins, or debugging migration issues.
+description: >-
+  Активируется при: Migrate API, migrate_drupal, D7→D10/D11 import, source/process/
+  destination plugins, migration YAML, migrate debug. Предназначен для build/manage/
+  debug content migrations. НЕ активировать для: Composer core upgrades / updb alone
+  (→ update-hook-safety / debug_update_state), config cim/cex (→ config-deploy-gate),
+  or one-off Batch API imports unrelated to Migrate.
 ---
 
 # Drupal Migration

@@ -1,7 +1,7 @@
 {
   "name": "@drupal-forge/server-web-observe-capture",
-  "version": "0.1.10",
-  "description": "Browser-based observation and capture server for Forge",
+  "version": "0.1.11",
+  "description": "Headless browser observation: screenshots, DOM excerpts, layout, baseline compare (not theme registry)",
   "private": true,
   "type": "module",
   "bin": {

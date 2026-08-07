@@ -1,6 +1,6 @@
 {
   "name": "@drupal-forge/server-codebase-introspect",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -19,5 +19,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "latest"
-  }
+  },
+  "description": "Static Drupal codebase analysis: hooks/services/plugins/routes → source, changeset classification, blast-radius references (not live runtime state)"
 }

@@ -1,8 +1,8 @@
 {
   "name": "@drupal-forge/server-sandbox",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "Optional controlled-mutation Drupal sandbox: opaque snapshots and disposable-clone create/restore/destroy, disabled by default behind an explicit opt-in gate",
+  "description": "Optional HARD-gated DB snapshots and disposable clones for allowlisted local targets only",
   "type": "module",
   "bin": {
     "server-sandbox": "dist/index.js"

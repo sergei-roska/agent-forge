@@ -4,7 +4,7 @@ import { RuntimeResolver } from '../runtime/runtimeResolver.js';
 
 export const inspectServicesTool = (rootDir: string): ToolDefinition => ({
   name: 'inspect_services',
-  description: 'Search DI container services. Returns service id and resolved class. Exact id match when query equals a service id; else substring search.',
+  description: 'Search live DI container (id → resolved class). Use for runtime service resolution. Do NOT use for *.services.yml file path (→ find_service_definitions).',
   inputSchema: {
     ...SharedArgsSchema.shape,
     query: z.string().optional().describe('Exact service id or substring. Example: entity_type.manager.'),

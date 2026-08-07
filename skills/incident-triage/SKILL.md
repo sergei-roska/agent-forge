@@ -1,3 +1,15 @@
+---
+name: incident-triage
+description: >-
+  Активируется при: site down, WSOD, 500/502/503, "сайт лежит/тормозит/странно себя ведёт",
+  watchdog flood, cron stuck, queue backlog, post-deploy breakage, unexplained errors,
+  incident / outage / triage / root-cause hypotheses. Предназначен для ranked hypotheses
+  with evidence only (report-only). Preconditions: run mcp-lane-preflight bootstrap+HTTP.
+  НЕ активировать для: config import gate (→ config-deploy-gate), wrong template markup
+  (→ render-path-debugger), query EXPLAIN plans (→ query-performance-investigator),
+  implementing fixes, cache clears, or remediation.
+---
+
 # Drupal Incident Triage
 
 Given "the site is broken / slow / behaving oddly", produce ranked hypotheses with

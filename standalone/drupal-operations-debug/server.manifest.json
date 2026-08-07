@@ -1,10 +1,16 @@
 {
   "id": "drupal-operations-debug",
   "name": "Drupal Operations & Debug",
-  "description": "Drupal runtime ops: watchdog logs, queues, cron, cache, updates, health.",
+  "description": "Drupal runtime operations & incident evidence: watchdog DB logs, non-bootstrap PHP/FPM/webserver/container logs, queues, cron, cache bins, pending updates, state keys, environment/health aggregates. Use when the site is broken/slow/erroring or for ops preflight. NOT for config drift gate (→ drupal-config-intelligence), test capability matrix (→ drupal-testing:inspect_test_environment), theming bugs (→ drupal-render-theming), or DB clone mutations (→ drupal-sandbox).",
   "version": "0.1.0",
   "capabilities": {
     "tools": true
   },
-  "domain": "operations"
+  "domain": "operations",
+  "source_of_truth": "runtime",
+  "related_servers": [
+    "drupal-config-intelligence",
+    "drupal-testing",
+    "drupal-sandbox"
+  ]
 }

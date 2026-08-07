@@ -1,6 +1,12 @@
 ---
 name: cacheability-access-auditor
-description: Audit Drupal custom modules, themes, and profiles for access decisions and rendered output whose cache contexts, tags, max-age, or cacheable dependencies do not match the data and request state they depend on. Use for security review of route or entity access, stale-permission or stale-content bugs, render-array cacheability review, excessive max-age zero usage, cache metadata regressions, and pre-release cache correctness audits.
+description: >-
+  Активируется при: cache contexts/tags/max-age mismatch, stale permission content,
+  access decision vs cache metadata, max-age 0 abuse, cacheability security review,
+  pre-release cache correctness audit. Предназначен для access+cacheability defect
+  audit on custom code (report-only). НЕ активировать для: wrong template/markup
+  diagnosis (→ render-path-debugger), cache bin bloat ops (→ debug_cache_state /
+  incident-triage), or EntityQuery pattern scans (→ entity-query-analyzer).
 ---
 
 # Drupal Cacheability and Access Auditor

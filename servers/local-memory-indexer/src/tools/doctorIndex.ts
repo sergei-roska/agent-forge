@@ -10,7 +10,7 @@ export function makeDoctorIndexTool(): ToolDefinition {
   return {
     name: 'doctor_index',
     description:
-      'Diagnose SQLite/LanceDB/FTS/fingerprint consistency. auto_fix repairs safe issues; run start_indexing if chunks marked pending.',
+      'WRITE-capable index doctor (SQLite/LanceDB/FTS/fingerprints); auto_fix repairs safe issues. Use for repair. Do NOT confuse with local-memory-search:doctor_index (read-only, auto_fix no-op).',
     inputSchema: doctorIndexInputShape,
 
     handler: async (rawArgs) => {

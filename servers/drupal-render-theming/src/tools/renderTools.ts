@@ -26,7 +26,7 @@ const getRootDir = (args: any) => {
 export const renderTools: any[] = [
   {
     name: 'inspect_theme_state',
-    description: 'Get active theme, admin theme, base theme chain, region list and count. Use first for theme or layout context.',
+    description: 'Active theme, admin theme, base chain, regions. Use FIRST for any theming task. Do NOT use for installed theme list only (→ inspect_themes).',
     inputSchema: {
       project_root: z.string().optional().describe('Absolute path to the Drupal project root. Falls back to DRUPAL_ROOT_DIR / DRUPAL_ROOT env vars, then auto-detection from cwd.'),
     },
@@ -47,7 +47,7 @@ export const renderTools: any[] = [
   },
   {
     name: 'inspect_template_suggestions',
-    description: 'List theme_suggestions for a hook in priority order (last element wins). Use to see candidate templates before resolution. Supports node, block, and field hooks with automatic context setup.',
+    description: 'Ordered theme_suggestions candidates (last wins). Supports node, block, and field hooks with automatic context setup. Use BEFORE resolution to see why a suggestion might win/lose. Do NOT use for the final winning template path (→ trace_template_resolution).',
     inputSchema: {
       theme_hook: z.string().describe('Theme hook machine name. Examples: node, block, field.'),
       view_mode: z.string().optional().describe('View mode machine name used for node context. Default: full. Ignored for non-node hooks.'),
@@ -71,7 +71,7 @@ export const renderTools: any[] = [
   },
   {
     name: 'trace_template_resolution',
-    description: 'Get template name, template path, type, and preprocess functions from the theme registry for a theme hook. Returns the same registry entry as find_preprocess_chain — use when you need to pinpoint which template file is registered for a hook.',
+    description: 'Winning template name/path/type from theme registry for a hook. Use to pinpoint WHICH template file is registered. Do NOT use when you only need the preprocess function list framing (→ find_preprocess_chain) — same registry entry, different question.',
     inputSchema: {
       theme_hook: z.string().describe('Theme hook from #theme key or theme registry. Examples: node, block, views_view.'),
       project_root: z.string().optional().describe('Absolute path to the Drupal project root. Falls back to DRUPAL_ROOT_DIR / DRUPAL_ROOT env vars, then auto-detection from cwd.'),
@@ -93,7 +93,7 @@ export const renderTools: any[] = [
   },
   {
     name: 'find_preprocess_chain',
-    description: 'List all preprocess functions registered for a theme hook, along with the template name, template path, and hook type from the theme registry. Use to debug template variable availability or preprocess alter order.',
+    description: 'Preprocess functions + template registry entry for a hook. Use to debug variable availability / alter order. Do NOT use for static PHP discovery without registry (→ find_preprocess_functions).',
     inputSchema: {
       theme_hook: z.string().describe('Theme hook machine name. Examples: node, block, views_view. Must exist in the active theme registry.'),
       project_root: z.string().optional().describe('Absolute path to the Drupal project root. Falls back to DRUPAL_ROOT_DIR / DRUPAL_ROOT env vars, then auto-detection from cwd.'),
@@ -185,7 +185,7 @@ export const renderTools: any[] = [
   },
   {
     name: 'inspect_sdc_components',
-    description: 'List or fetch Single Directory Component (SDC) definitions. Without component_id returns a summary list with fields: id, extension (provider), path, has_schema (bool). With component_id returns the raw plugin definition object for that component. Requires SDC module enabled.',
+    description: 'List/fetch SDC plugin definitions (namespace:name). Without component_id returns summary list (id, extension, path, has_schema); with component_id returns raw plugin definition. Requires SDC module. Use for SDC inventory/schema. Do NOT use as a full SDC authoring workflow (→ skill drupal-sdc-workflow).',
     inputSchema: {
       component_id: z.string().optional().describe('Component id in "namespace:name" format (e.g. "core:button", "my_theme:card"). Omit to list all available components.'),
       project_root: z.string().optional().describe('Absolute path to the Drupal project root. Falls back to DRUPAL_ROOT_DIR / DRUPAL_ROOT env vars, then auto-detection from cwd.'),
@@ -207,7 +207,7 @@ export const renderTools: any[] = [
   },
   {
     name: 'summarize_render_path',
-    description: 'End-to-end render pipeline summary for a node or block: resolves theme_hook, template name, template path, preprocess function count, and attached library count. Use as a fast overview before diving into inspect_render_array or find_preprocess_chain.',
+    description: 'End-to-end overview for node|block: hook, template, preprocess count, libraries. Use FIRST before deep inspect_render_array. Do NOT use for DOM/screenshot proof (→ web-observe-capture).',
     inputSchema: {
       target_type: z.enum(['node', 'block']).describe('Entity type to summarize: "node" or "block".'),
       target_id: z.string().describe('Entity identifier. For node: numeric nid as string (e.g. "42"). For block: block config entity id (e.g. "claro_help").'),

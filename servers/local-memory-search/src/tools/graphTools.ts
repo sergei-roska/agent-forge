@@ -91,7 +91,7 @@ export function makeGetImportGraphTool(engine: SearchEngine): ToolDefinition {
 export function makeTracePathTool(engine: SearchEngine): ToolDefinition {
   return {
     name: 'trace_path',
-    description: 'Find call chain from source_symbol to target_symbol. Use for execution-flow / call-path questions.',
+    description: 'Call-graph path source_symbol → target_symbol from SQLite index. Use for execution-flow questions in indexed code. Do NOT use for Drupal hook/service/route/config/template reference edges (→ trace_code_references).',
     inputSchema: tracePathShape,
     handler: async (raw) => {
       const parsed = TracePathSchema.safeParse(raw);

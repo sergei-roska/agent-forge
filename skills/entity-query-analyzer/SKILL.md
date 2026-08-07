@@ -1,6 +1,12 @@
 ---
 name: entity-query-analyzer
-description: Perform a read-only static audit of Drupal custom modules, themes, and profiles for EntityQuery access-check decisions, repeated entity queries or loads, unbounded result sets, inefficient hydration patterns, and other query-usage risks. Use during code review, security review, upgrade preparation, performance-risk scanning, or before handing a concrete runtime slowdown to a query performance investigation.
+description: >-
+  Активируется при: EntityQuery audit, accessCheck missing, unbounded loads, N+1 entity
+  loads, static performance-risk scan, code/security/upgrade review of query patterns
+  WITHOUT profiler evidence. Предназначен для read-only static EntityQuery/load risk
+  audit on custom modules/themes/profiles. НЕ активировать для: confirmed live slowness
+  with SQL/APM/slow-query evidence (→ query-performance-investigator), cache context/tag
+  mismatches (→ cacheability-access-auditor), or deprecation API scans (→ deprecation-assistant).
 ---
 
 # Drupal Entity Query Analyzer

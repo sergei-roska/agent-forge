@@ -8,7 +8,7 @@ export const traceConfigDependenciesTool = (
   configDir: string,
 ): ToolDefinition => ({
   name: 'trace_config_dependencies',
-  description: 'Trace config dependency graph from sync storage. Returns requires/required_by lists. Use before delete or rename.',
+  description: 'Config dependency graph requires/required_by from sync storage. Use before delete/rename of a config object. Do NOT use for code blast radius (→ trace_code_references) or entity reference graphs (→ inspect_reference_graph).',
   inputSchema: {
     ...SharedArgsSchema.shape,
     config_name: z.string().describe('Root config machine name.'),

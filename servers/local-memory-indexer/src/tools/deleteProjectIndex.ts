@@ -10,7 +10,7 @@ export function makeDeleteProjectIndexTool(): ToolDefinition {
   return {
     name: 'delete_project_index',
     description:
-      'Delete all index data (SQLite + LanceDB) for project. Use before force re-index on corruption or schema drift.',
+      'Delete all SQLite+LanceDB index data for a project_path. Use before force reindex on corruption/schema drift with user intent. Do NOT use casually.',
     inputSchema: deleteProjectIndexInputShape,
 
     handler: async (rawArgs) => {

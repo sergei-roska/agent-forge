@@ -1,11 +1,3 @@
-<!--
-  TEMPLATE — NOT A LIVE SPEC.
-  This is a starting point for a *consuming Drupal project's* policy layer. It is not wired
-  into any agent-forge skill by itself. Copy it into your project (dropping the `.template`
-  suffix), then fill in every project-specific value below before treating it as
-  authoritative. Until adopted and completed by a project, its behavior must not be assumed.
--->
-
 # `/start-ticket` — Ticket Intake & Requirement Ledger (Project Template)
 
 > **Adopting project must fill in:** tracker/issue-ID format, spec vs plan defaults,

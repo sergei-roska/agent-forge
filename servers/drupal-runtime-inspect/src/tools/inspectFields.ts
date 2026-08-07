@@ -4,7 +4,7 @@ import { RuntimeResolver } from '../runtime/runtimeResolver.js';
 
 export const inspectFieldsTool = (rootDir: string): ToolDefinition => ({
   name: 'inspect_fields',
-  description: 'List field definitions for an entity type. Returns field_name, field_type, label, required, translatable, provider. Omit bundle to get base fields only; provide bundle to get all fields for that bundle.',
+  description: 'List live field DEFINITIONS for an entity type (base fields if bundle omitted; all fields when bundle set). Returns field_name, field_type, label, required, translatable, provider. Use when confirming registered field_name/type/required/translatable. Do NOT use for editorial usage aggregation across bundles or reference target mapping (→ content-model:inspect_field_usage / inspect_reference_graph).',
   inputSchema: {
     ...SharedArgsSchema.shape,
     entity_type_id: z.string().describe('Entity type machine_name. Examples: node, user, taxonomy_term.'),

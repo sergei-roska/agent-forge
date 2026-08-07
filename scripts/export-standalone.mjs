@@ -62,7 +62,7 @@ function makeStandalonePackageJson(srcPkg, externalDeps, extraDependencies = {},
 
   const binName = srcPkg.name.includes('/') ? srcPkg.name.split('/').pop() : srcPkg.name;
 
-  return {
+  const pkg = {
     name: srcPkg.name,
     version: srcPkg.version ?? '0.1.0',
     type: options.type ?? 'module',
@@ -81,6 +81,9 @@ function makeStandalonePackageJson(srcPkg, externalDeps, extraDependencies = {},
     },
     dependencies,
   };
+  if (srcPkg.description) pkg.description = srcPkg.description;
+  if (srcPkg.license) pkg.license = srcPkg.license;
+  return pkg;
 }
 
 async function exportServer(serverDir) {

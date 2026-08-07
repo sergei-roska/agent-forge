@@ -1,6 +1,13 @@
 ---
 name: deprecation-assistant
-description: Find, assess, remediate, and verify deprecated Drupal APIs in custom modules, custom themes, and custom profiles across PHP, hooks, plugins, services, Twig, JavaScript, configuration, libraries, Composer manifests, and extension metadata. Use for Drupal upgrade readiness, deprecation scans, deprecated symbol replacement, hook modernization, and review of deprecation-related changes in custom code.
+description: >-
+  Активируется при: Drupal upgrade readiness, deprecation scan, deprecated API/symbol
+  replacement, hook modernization, Twig/JS/library/composer deprecations in custom code.
+  Предназначен для find/assess/remediate/verify deprecated Drupal APIs in custom
+  modules/themes/profiles. НЕ активировать для: EntityQuery performance patterns
+  (→ entity-query-analyzer), cache metadata access bugs (→ cacheability-access-auditor),
+  Migrate API imports (→ drupal-migration), or pending hook_update_N safety
+  (→ update-hook-safety).
 ---
 
 # Drupal Deprecation Assistant

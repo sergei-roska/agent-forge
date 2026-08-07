@@ -5,7 +5,7 @@ import type { DrupalClient } from '@agent-forge/drupal-api-client';
 
 export const inspectFieldUsageTool = (client: DrupalClient): ToolDefinition => ({
   name: 'inspect_field_usage',
-  description: 'Explain how fields are used across bundles.',
+  description: 'Enumerate fields on an entity type with editorial usage: with bundle → fields on that bundle; without → aggregate field map with bundles[]. Use to find WHERE a field is used or inventory fields for architecture. Do NOT use for a raw FieldDefinition API dump only (→ inspect_fields) or for outgoing reference targets (→ inspect_reference_graph).',
   inputSchema: {
     ...SharedArgsSchema.shape,
     entity_type_id: z.string().describe('The machine name of the entity type.'),

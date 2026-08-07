@@ -1,6 +1,11 @@
 ---
 name: dev-testcode
-description: Drive Drupal feature work as Test-Driven Development while preserving a requirement-to-test contract. Load ledger-backed requirements, inspect test capabilities, classify the changeset, scaffold tests/fixtures, establish a meaningful VALID_RED, implement to GREEN, then run regression scope and quality checks. Use when building or changing a Drupal feature against persisted AC/FR requirements.
+description: >-
+  Активируется при: TDD, Red→Green, VALID_RED, specs/<TICKET>.requirements.yml, scaffold
+  tests/fixtures, implement feature against AC/FR. Предназначен для requirement-to-test
+  TDD loop on a single ticket. НЕ активировать для: pre-PR aggregate verdict
+  (→ dev-validatecode), shipping/PR/push (→ dev-shipcode), tracker status drafts
+  (→ ticket-handoff), or Drush module boilerplate (→ drupal-cli-scaffold).
 ---
 
 # Drupal Developer TDD & Scaffolding (`dev-testcode`)

@@ -4,7 +4,7 @@ import { RuntimeResolver } from '../runtime/runtimeResolver.js';
 
 export const inspectRoutesTool = (rootDir: string): ToolDefinition => ({
   name: 'inspect_routes',
-  description: 'Search Symfony routes. Returns route_name, path, controller, requirements. Pass path starting with / for direct match; else filter by route_name or path substring.',
+  description: 'Search live Symfony routes (name, path, controller, requirements). Use for runtime route discovery. Do NOT use for mapping routing.yml → PHP file (→ find_controller_handlers).',
   inputSchema: {
     ...SharedArgsSchema.shape,
     query: z.string().optional().describe('Route path (/node/1) or route_name/path substring.'),

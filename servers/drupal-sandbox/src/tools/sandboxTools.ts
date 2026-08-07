@@ -266,7 +266,7 @@ export const sandboxTools: ToolDefinition[] = [
   {
     name: 'inspect_sandbox_state',
     description:
-      'Report ownership, target fingerprint, timestamps, retention, and restore eligibility for sandboxes and snapshots. Read-only; available without the mutation gate.',
+      'Report ownership, target fingerprint, timestamps, retention, and restore eligibility for sandboxes and snapshots. Read-only; available without the mutation gate. Use before restore/destroy to get confirm_target fingerprint. Do NOT use for Drupal state API keys (→ debug_state_system) or site health (→ debug_runtime_health).',
     inputSchema: InspectSandboxStateSchema.shape,
     handler: async (args: any) => {
       const projectRoot = await resolveProjectRoot(args.project_root);

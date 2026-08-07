@@ -1,3 +1,14 @@
+---
+name: config-deploy-gate
+description: >-
+  Активируется при: pre-deploy config gate, cim readiness, active vs sync drift, config
+  split risk, "можно ли импортировать конфиг", deployment risk, dirty config, recipe/split
+  state before release. Предназначен для PASS/BLOCK drift gate without importing.
+  Inconclusive = block. НЕ активировать для: site outage triage (→ incident-triage),
+  pending hook_update_N (→ update-hook-safety / debug_update_state), implementing config
+  changes, or equating clean gate with importer acceptance proof.
+---
+
 # Drupal Config Deploy Gate
 
 Decide whether the config-drift gate passes without importing anything. Do not equate a

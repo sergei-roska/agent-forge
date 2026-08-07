@@ -30,7 +30,7 @@ const getRootDir = (args: any) => args.project_root || process.cwd();
 export const debugTools: any[] = [
   {
     name: 'debug_watchdog',
-    description: 'Query watchdog DB logs. Returns wid, severity, type, message, timestamp. Use for errors, PHP exceptions, cron failures.',
+    description: 'Query Drupal watchdog DB logs (needs bootstrap). Returns wid, severity, type, message, timestamp. Use for PHP exceptions, cron failures, module channel errors. Do NOT use when bootstrap is dead — then inspect_runtime_logs; not for webserver/FPM fatals outside DB.',
     inputSchema: WatchdogSchema.shape,
     handler: async (args: any) => {
       const runner = new DrushRunner(getRootDir(args));
@@ -73,7 +73,7 @@ export const debugTools: any[] = [
   },
   {
     name: 'debug_cache_state',
-    description: 'Inspect cache bins (default, render, config, etc.). Returns EXISTS or entry_count/stale_count. Use for cache bloat.',
+    description: 'Inspect cache bins (default, render, config, etc.). Returns EXISTS or entry_count/stale_count. Use for cache storage symptoms. Do NOT use for render-array cache contexts/tags correctness (→ skill cacheability-access-auditor).',
     inputSchema: CacheStateSchema.shape,
     handler: async (args: any) => {
       const runner = new DrushRunner(getRootDir(args));
@@ -87,7 +87,7 @@ export const debugTools: any[] = [
   },
   {
     name: 'debug_update_state',
-    description: 'Detect pending schema (hook_update_N) and entity definition updates. Returns modules + update numbers. Use before updb.',
+    description: 'Pending hook_update_N / entity definition updates. Returns modules + update numbers. Use before updb / update-hook work. Do NOT use for config sync drift (→ detect_config_drift).',
     inputSchema: UpdateStateSchema.shape,
     handler: async (args: any) => {
        const runner = new DrushRunner(getRootDir(args));
@@ -129,7 +129,7 @@ export const debugTools: any[] = [
   },
   {
     name: 'debug_runtime_health',
-    description: 'Aggregate health check: maintenance, pending updates, cron status. Returns alerts + optional next_steps. Use for quick site triage.',
+    description: 'Aggregate health: maintenance, pending updates, cron + optional next_steps. Use FIRST for quick site triage. Do NOT use for deep single-domain drill-down (prefer specific debug_*).',
     inputSchema: RuntimeHealthSchema.shape,
     handler: async (args: any) => {
       const runner = new DrushRunner(getRootDir(args));
@@ -145,7 +145,7 @@ export const debugTools: any[] = [
   {
     name: 'inspect_runtime_logs',
     description:
-      'Inspect non-bootstrap runtime logs (CLI PHP, PHP-FPM, webserver, container stderr) across Lando/DDEV/Docker/local. Does NOT require Drupal bootstrap — use it when debug_* tools are unavailable. Unreadable sources return LOG_SOURCE_UNAVAILABLE with a reason and are never reported as clean/empty logs.',
+      'Tail non-bootstrap runtime logs (php_cli/php_fpm/webserver/container) across Lando/DDEV/Docker/local. Unreadable sources return LOG_SOURCE_UNAVAILABLE. Use when debug_* are unavailable or fatals occur before Drupal bootstrap. Do NOT use as a watchdog substitute when DB logs are available and bootstrap works.',
     inputSchema: InspectRuntimeLogsSchema.shape,
     handler: async (args: any) => {
       const adapter = new RuntimeLogsAdapter(getRootDir(args));
@@ -170,7 +170,7 @@ export const debugTools: any[] = [
   },
   {
     name: 'debug_failed_operations',
-    description: 'Cross-domain failure scan: watchdog errors, stale queues, cron, pending updates. Returns failure list + count. Use after incidents.',
+    description: 'Cross-domain failure scan (watchdog/queues/cron/updates). Returns failure list + count. Use after incidents for a ranked failure list. Do NOT use as a full incident skill substitute (→ skill incident-triage).',
     inputSchema: FailedOperationsSchema.shape,
     handler: async (args: any) => {
       const runner = new DrushRunner(getRootDir(args));

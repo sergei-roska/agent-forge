@@ -1,11 +1,3 @@
-<!--
-  TEMPLATE — NOT A LIVE SPEC.
-  This is a starting point for a *consuming Drupal project's* policy layer. It is not wired
-  into any agent-forge skill by itself. Copy it into your project's `docs/` (dropping the
-  `.template` suffix), then fill in the project-specific values below before treating it as
-  authoritative. Until adopted and completed by a project, its behavior must not be assumed.
--->
-
 # CI/CD & Code Review (Project Template)
 
 > **Adopting project must fill in:** CI provider and workflow names, mandatory-check list,

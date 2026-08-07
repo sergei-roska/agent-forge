@@ -1,11 +1,3 @@
-<!--
-  TEMPLATE — NOT A LIVE SPEC.
-  This is a starting point for a *consuming Drupal project's* policy layer. It is not wired
-  into any agent-forge skill by itself. Copy it into your project (dropping the `.template`
-  suffix), then set the project-specific thresholds below before treating it as
-  authoritative. Until adopted and completed by a project, its behavior must not be assumed.
--->
-
 # Model Selection & Escalation (Project Template)
 
 > **Adopting project must fill in:** the concrete model tiers, the numeric thresholds for

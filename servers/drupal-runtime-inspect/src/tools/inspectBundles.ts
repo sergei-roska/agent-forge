@@ -4,7 +4,7 @@ import { RuntimeResolver } from '../runtime/runtimeResolver.js';
 
 export const inspectBundlesTool = (rootDir: string): ToolDefinition => ({
   name: 'inspect_bundles',
-  description: 'List bundles for one entity type. Returns bundle (machine_name) and label. Use after inspect_entity_types when entity_type_id is known.',
+  description: 'List live bundles for one entity_type_id. Returns bundle (machine_name) and label. Use after inspect_entity_types. Do NOT use for content-type workflow/moderation/revision/translation architecture (→ content-model:inspect_content_types / inspect_moderation).',
   inputSchema: {
     ...SharedArgsSchema.shape,
     entity_type_id: z.string().describe('Entity type machine_name. Examples: node, taxonomy_term, media.'),

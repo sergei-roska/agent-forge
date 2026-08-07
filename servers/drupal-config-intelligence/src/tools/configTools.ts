@@ -62,7 +62,7 @@ export const inspectConfigObjectTool = (rootDir: string): ToolDefinition => ({
 
 export const diffActiveVsSyncTool = (rootDir: string): ToolDefinition => ({
   name: 'diff_active_vs_sync',
-  description: 'Diff one config: active DB vs sync export. Returns status, changed keys, risk_level. Use before cim/cex.',
+  description: 'Diff ONE config_name active DB vs sync export (status, changed keys, risk_level). Use before cim/cex on a known machine name. Do NOT use for a full-site scan (→ detect_config_drift).',
   inputSchema: {
     config_name: z.string().describe('Config machine name to diff.'),
     include_patch: z.boolean().default(false)
@@ -90,7 +90,7 @@ export const diffActiveVsSyncTool = (rootDir: string): ToolDefinition => ({
 
 export const traceConfigDependenciesTool = (rootDir: string): ToolDefinition => ({
   name: 'trace_config_dependencies',
-  description: 'Trace config dependency graph. Returns requires and/or required_by lists. Use before delete or rename.',
+  description: 'Config dependency graph requires/required_by. Use before delete/rename of a config object. Do NOT use for code blast radius (→ trace_code_references) or entity reference graphs (→ inspect_reference_graph).',
   inputSchema: {
     config_name: z.string().describe('Root config machine name.'),
     max_depth: z.number().default(3).describe('Transitive hop limit. Integer ≥1. Default 3.'),
@@ -145,7 +145,7 @@ export const findConfigOwnerTool = (rootDir: string): ToolDefinition => ({
 
 export const detectConfigDriftTool = (rootDir: string): ToolDefinition => ({
   name: 'detect_config_drift',
-  description: 'List all active≠sync configs (Drupal StorageComparer via Drush PHP eval). Returns name + operation per item; on Drush failure returns drift_count=null with a warning. Use for site-wide drift audit.',
+  description: 'Site-wide active≠sync drift list via StorageComparer. Returns name + operation per item; on Drush failure returns drift_count=null with a warning. Use for pre-deploy audit / is config dirty. Do NOT use for a single-config deep diff (→ diff_active_vs_sync) and do NOT import config from this tool.',
   inputSchema: {
     ...SharedArgsSchema.shape,
     prefix: z.string().optional()
@@ -173,7 +173,7 @@ export const detectConfigDriftTool = (rootDir: string): ToolDefinition => ({
 
 export const analyzeConfigImpactTool = (rootDir: string): ToolDefinition => ({
   name: 'analyze_config_impact',
-  description: 'Score deploy risk for one config change. Returns risk_level, touched_domains, followups. Use before cim.',
+  description: 'Score deploy risk for ONE config change (risk_level, touched_domains, followups). Use before importing a specific object. Do NOT use for site-wide drift listing (→ detect_config_drift).',
   inputSchema: {
     config_name: z.string().describe('Config machine name to assess.'),
   } as any,
@@ -255,7 +255,7 @@ export const inspectRecipeStateTool = (rootDir: string): ToolDefinition => ({
 
 export const summarizeDeploymentRiskTool = (rootDir: string): ToolDefinition => ({
   name: 'summarize_deployment_risk',
-  description: 'Aggregate deploy risk across drift + splits. Returns summary (string), highest_risk_items (string[]), blockers (string[]), suggested_checks (string[]). Takes no arguments. Use before config deploy.',
+  description: 'Aggregate deploy risk across drift+splits (no args). Returns summary, highest_risk_items[], blockers[], suggested_checks[]. Use as a pre-deploy gate summary. Do NOT use instead of PASS/FAIL gate skill logic (→ skill config-deploy-gate).',
   inputSchema: {} as any,
   handler: async (args) => {
     try {

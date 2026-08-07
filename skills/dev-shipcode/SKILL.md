@@ -1,6 +1,10 @@
 ---
 name: dev-shipcode
-description: Close the delivery loop for a validated Drupal change against project policy — validate base branch, required PR targets, changed-scope boundaries, commit/PR description contents, and project reminders (e.g. dual PRs), then add CI as an independent evidence source. VCS pushes, PR creation, comments, transitions, merges, and reruns are explicit external actions requiring approval. Use after dev-validatecode passes and the human wants to ship.
+description: >-
+  Активируется при: ship, open PR, push branch, CI evidence, dual-PR policy, after
+  validation PASS. Предназначен для project-policy delivery (branch/PR/CI) with approval
+  for VCS writes. НЕ активировать для: re-validation (→ dev-validatecode), TDD loop
+  (→ dev-testcode), or tracker status drafts (→ ticket-handoff).
 ---
 
 # Ship Code (Project-Policy Delivery Layer)

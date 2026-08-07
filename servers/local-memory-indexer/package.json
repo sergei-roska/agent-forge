@@ -1,8 +1,8 @@
 {
   "name": "@local-memory/indexer",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "private": true,
-  "description": "Write-only producer MCP server: discovers, chunks, and embeds project files into LanceDB (Spec 08.1)",
+  "description": "Write-only local memory producer: chunk/embed project files into LanceDB (not search)",
   "type": "module",
   "bin": {
     "indexer": "dist/index.js"

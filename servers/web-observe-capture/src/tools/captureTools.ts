@@ -17,7 +17,7 @@ export const captureTools: any[] = [
   {
     name: 'open_page_session',
     description:
-      'Open headless browser for URL. Returns session_id — required by all other tools. Reuse session_id to keep cookies and page state.',
+      'Open headless browser; returns session_id required by all other tools. Use FIRST before any capture/inspect. Do NOT pass raw credentials; production auth prohibited.',
     inputSchema: {
       url: z.string().url().describe('Absolute HTTP(S) URL to navigate to.'),
       wait_until: z
@@ -206,7 +206,7 @@ export const captureTools: any[] = [
   {
     name: 'inspect_dom_excerpt',
     description:
-      'Get truncated HTML for one CSS selector. Returns excerpt and truncated flag. Use for targeted markup; not full-page HTML.',
+      'Truncated HTML for one CSS selector. Returns excerpt and truncated flag. Use for targeted markup checks. Do NOT use for full-page HTML dumps or theme registry answers.',
     inputSchema: {
       session_id: z.string().describe('session_id from open_page_session. UUID string.'),
       selector: z.string().optional().default('body').describe('CSS selector of element. Default body.'),
@@ -230,7 +230,7 @@ export const captureTools: any[] = [
   {
     name: 'inspect_layout',
     description:
-      'Get bounding boxes and computed styles (display, visibility, opacity, z-index, overflow) per CSS selector. Use for overlap, spacing, or hidden-element debugging.',
+      'Bounding boxes + computed visibility styles for selectors. Use for overlap/spacing/hidden-element bugs. Do NOT use for Twig suggestion order.',
     inputSchema: {
       session_id: z.string().describe('session_id from open_page_session. UUID string.'),
       selectors: z.array(z.string()).describe('CSS selectors to inspect. Each item returns bounds + styles or found:false.'),
@@ -266,7 +266,7 @@ export const captureTools: any[] = [
   {
     name: 'compare_screenshot_baseline',
     description:
-      'Capture the current page and run a real perceptual diff against a baseline PNG. Returns actual diff_percentage, a PASS/FAIL/BLOCKED verdict, current/baseline/diff artifact paths, and viewport/browser/actor metadata. A missing/unreadable baseline is BLOCKED, never PASS. A screenshot without a comparison cannot produce an automated PASS.',
+      'Perceptual PNG diff vs baseline_path → diff_percentage + PASS/FAIL/BLOCKED. Missing baseline = BLOCKED never PASS. Use for visual regression evidence. Do NOT use capture_* alone as PASS proof.',
     inputSchema: {
       session_id: z.string().describe('session_id from open_page_session.'),
       baseline_path: z.string().describe('Absolute file path to baseline reference PNG image.'),

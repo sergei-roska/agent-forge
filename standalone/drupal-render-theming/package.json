@@ -1,6 +1,6 @@
 {
   "name": "@drupal-forge/server-render-theming",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -19,5 +19,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "latest"
-  }
+  },
+  "description": "Live Drupal theming/render pipeline via theme registry: templates, preprocess, libraries, blocks, SDC (not screenshots)"
 }

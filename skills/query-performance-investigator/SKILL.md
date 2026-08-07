@@ -1,6 +1,13 @@
 ---
 name: query-performance-investigator
-description: Investigate a concrete Drupal query-performance problem from runtime evidence to repeated query fingerprints, Drupal call sites, schema facts, and read-only query plans. Use for slow routes, Views, cron runs, queues, batches, imports, API requests, or background jobs when profiler, query log, APM, slow-query log, or captured SQL evidence is available or must be assessed.
+description: >-
+  Активируется при: slow route/View/cron/queue/batch/import/API, high DB cost, repeated
+  query fingerprints, EXPLAIN plans, when profiler/query log/APM/slow-query/captured SQL
+  evidence is available or must be assessed. Предназначен для concrete runtime query
+  performance investigation (report-only). НЕ активировать для: repo-wide static
+  EntityQuery pattern scans without runtime evidence (→ entity-query-analyzer), site-wide
+  outage triage without DB-cost focus (→ incident-triage), or schema update authoring
+  (→ update-hook-safety).
 ---
 
 # Drupal Query Performance Investigator

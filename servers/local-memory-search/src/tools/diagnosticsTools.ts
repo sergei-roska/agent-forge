@@ -109,7 +109,7 @@ export function makeHealthCheckTool(engine: SearchEngine): ToolDefinition {
 export function makeIndexStatusTool(engine: SearchEngine): ToolDefinition {
   return {
     name: 'index_status',
-    description: 'Report index counts, freshness, and enabled search modes. Use before searching to pick search_hybrid vs search_keyword.',
+    description: 'Counts, freshness, enabled search modes. Use BEFORE searching to choose hybrid vs keyword and to detect stale index.',
     inputSchema: indexStatusShape,
     handler: async (raw) => {
       const a = IndexStatusSchema.parse(raw);
@@ -191,7 +191,7 @@ export function makeDoctorIndexTool(engine: SearchEngine): ToolDefinition {
   return {
     name: 'doctor_index',
     description:
-      'Diagnose LanceDB/SQLite/FTS/schema inconsistencies (read-only). Repairs: Indexer doctor_index with auto_fix=true.',
+      'READ-ONLY index diagnostics. auto_fix is a no-op here. Use to diagnose. Do NOT expect repairs here — use local-memory-indexer:doctor_index(auto_fix=true).',
     inputSchema: doctorIndexShape,
     handler: async (raw) => {
       const a = DoctorIndexSchema.parse(raw);

@@ -1,7 +1,7 @@
 {
   "id": "drupal-sandbox",
   "name": "Drupal Sandbox",
-  "description": "Optional controlled-mutation boundary: opaque database snapshots and disposable-clone create/restore/destroy. A separate safety boundary, not a runtime rung. Every mutation tool is disabled by default behind an explicit opt-in config gate.",
+  "description": "Optional HARD-gated DB mutation boundary: opaque gzipped snapshots and disposable clone create/restore/destroy for allowlisted local/disposable targets only. Disabled unless .drupal-sandbox.json enabled:true. Use ONLY when the user explicitly needs isolated DB clones/snapshots for destructive experiments or safe test DBs. NOT a runtime rung, NOT for reading SQL, NOT for production, NOT for ordinary debug/config/testing discovery (→ drupal-operations-debug / drupal-testing).",
   "version": "0.1.0",
   "capabilities": {
     "tools": true

@@ -1,6 +1,12 @@
 ---
 name: dev-validatecode
-description: Pre-PR self-check and Code-Level QA orchestrator for Drupal. Owns requirement traceability and the aggregate verdict, delegating specialized analysis to isolated specialist subagents. Builds a provenance-aware Traceability Matrix, validates changeset scope, selects and runs regression/quality scope, routes classified surfaces to specialists under a structured contract, and produces code-validation-report.md. Use before opening a PR to prove requirements are evidenced, not assumed.
+description: >-
+  Активируется при: pre-PR check, code validation, Traceability Matrix, evidence gate,
+  code-validation-report, before opening a PR, specialist routing for classified surfaces.
+  Предназначен для aggregate requirement verdict + specialist orchestration (no fixes).
+  НЕ активировать для: TDD Red→Green implementation (→ dev-testcode), shipping/PR creation
+  (→ dev-shipcode), tracker drafts (→ ticket-handoff), or standalone specialist-only tasks
+  when not producing an aggregate gate.
 ---
 
 # Drupal Code QA & Evidence Gate (`dev-validatecode`)

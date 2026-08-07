@@ -1,10 +1,15 @@
 {
   "id": "drupal-config-intelligence",
   "name": "Drupal Config Intelligence",
-  "description": "Drupal config drift, diff, dependencies, splits, recipes, deploy risk.",
+  "description": "Drupal configuration lifecycle intelligence: read active/sync config objects, diff drift, trace config dependencies, score deploy risk, inspect config_split and recipes. Use for cim/cex readiness, 'why will this config deploy fail', split/recipe state. NOT for hook_update_N schema pending (→ drupal-operations-debug:debug_update_state), live entity field definitions (→ drupal-runtime-inspect / drupal-content-model), or site outage triage (→ drupal-operations-debug / skill incident-triage).",
   "version": "0.1.0",
   "capabilities": {
     "tools": true
   },
-  "domain": "configuration"
+  "domain": "configuration",
+  "source_of_truth": "mixed",
+  "related_servers": [
+    "drupal-operations-debug",
+    "drupal-content-model"
+  ]
 }

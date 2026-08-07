@@ -1,11 +1,12 @@
 ---
 name: drupal-cli-scaffold
 description: >-
-  Scaffold Drupal module/controller/form/service/entity/plugin/test boilerplate via
-  non-interactive `lando drush generate` before any hand-written files. Use when creating
-  a new custom module or standard Drupal PHP/YAML boilerplate from scratch; when the task
-  says "create module", "scaffold", "generate controller/form/service/entity/plugin/test",
-  or when tempted to Write fresh module skeleton files by hand.
+  Активируется при: create module, scaffold, generate controller/form/service/entity/plugin,
+  lando drush generate, hand-writing module skeleton. Предназначен для non-interactive
+  `lando drush generate` boilerplate before any hand-written files. НЕ активировать для:
+  PHPUnit/JS test scaffolding (→ drupal-testing:scaffold_test_skeleton via dev-testcode),
+  SDC component authoring (→ drupal-sdc-workflow), or Migrate plugin generation
+  (→ drupal-migration).
 ---
 
 # Drupal CLI Scaffold

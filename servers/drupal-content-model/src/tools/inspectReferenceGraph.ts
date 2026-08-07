@@ -5,7 +5,7 @@ import type { DrupalClient } from '@agent-forge/drupal-api-client';
 
 export const inspectReferenceGraphTool = (client: DrupalClient): ToolDefinition => ({
   name: 'inspect_reference_graph',
-  description: 'Show entity reference edges between bundles.',
+  description: 'Outgoing reference/image/file edges: field → target_type/target_bundles. Use for content relationship maps (node→media, node→term). Do NOT use for config dependency graphs (→ trace_config_dependencies) or code reference edges (→ trace_code_references).',
   inputSchema: {
     ...SharedArgsSchema.shape,
     entity_type_id: z.string().describe('The machine name of the entity type.'),

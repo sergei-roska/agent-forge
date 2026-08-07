@@ -4,7 +4,7 @@ import { RuntimeResolver } from '../runtime/runtimeResolver.js';
 
 export const inspectModulesTool = (rootDir: string): ToolDefinition => ({
   name: 'inspect_modules',
-  description: 'List enabled modules. Returns machine_name, name, version. Use to verify a module is active at runtime (not filesystem).',
+  description: 'List ENABLED modules at runtime. Returns machine_name, name, version. Use to verify a module is active. Do NOT use for the list of custom modules on disk (→ list_custom_modules).',
   inputSchema: {
     ...SharedArgsSchema.shape,
     query: z.string().optional().describe('Filter by machine_name or name substring (case-insensitive).'),

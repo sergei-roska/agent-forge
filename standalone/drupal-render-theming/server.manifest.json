@@ -2,11 +2,15 @@
   "id": "drupal-render-theming",
   "name": "Drupal Render & Theming",
   "version": "0.1.0",
-  "description": "Live Drupal theming: theme state, template resolution, preprocess chains, render arrays, libraries, blocks, SDC.",
+  "description": "Live Drupal theming & render pipeline: active/admin theme + regions, theme_suggestions, template resolution, preprocess chains from theme registry, render-array previews, library attachments, block placements, SDC definitions. Source of truth = runtime theme registry (requires bootstrap). Use for wrong template/markup/missing CSS-JS/block region issues. NOT for pixel/DOM/layout screenshots (→ web-observe-capture), static OWNER_preprocess_HOOK filesystem scan without registry (→ drupal-codebase-introspect:find_preprocess_functions), or cache-metadata security audits (→ skill cacheability-access-auditor).",
   "domain": "theming",
-  "source_of_truth": "codebase",
+  "source_of_truth": "runtime",
   "capabilities": {
     "tools": true
-  }
+  },
+  "related_servers": [
+    "web-observe-capture",
+    "drupal-codebase-introspect",
+    "drupal-runtime-inspect"
+  ]
 }
-

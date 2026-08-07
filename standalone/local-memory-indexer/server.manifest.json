@@ -1,13 +1,16 @@
 {
   "id": "local-memory-indexer",
   "name": "Local Memory Indexer",
-  "description": "Write-only index producer: AST/semantic chunking → LanceDB. Async two-phase runs (discovery, embedding); resumable via SQLite checkpoints.",
+  "description": "Write-only local memory producer: discover/chunk/embed project files into project-scoped LanceDB with SQLite checkpoints (async discovery+embedding). Use when index is missing/stale/corrupt or user asks to (re)index. NOT for searching code (→ local-memory-search), NOT for executing project code, NOT cross-project global indexes.",
   "version": "0.1.0",
   "capabilities": {
     "tools": true
   },
   "domain": "local_memory",
   "source_of_truth": "local_index",
+  "related_servers": [
+    "local-memory-search"
+  ],
   "prohibitions": [
     "Must never execute project code during indexing.",
     "Must never read or write outside the requested project root.",

@@ -1,3 +1,15 @@
+---
+name: update-hook-safety
+description: >-
+  Активируется при: hook_update_N, hook_post_update_*, updb, pending updates, schema
+  change, field type change via update, post_update, update hook review/author/execute,
+  "safe update", diagnosable updates when bootstrap may die. Предназначен для safe
+  authoring/review/verification of updates. Preconditions: bootstrap for live update
+  position when mutating. НЕ активировать для: config cim/cex gate (→ config-deploy-gate),
+  pre-delete blast radius only (→ reference-blast-radius), Migrate API imports
+  (→ drupal-migration), Composer core upgrades alone.
+---
+
 # Drupal Update Hook Safety
 
 Author updates that remain diagnosable when Drupal no longer bootstraps and that do not hide partial schema or data changes.

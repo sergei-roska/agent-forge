@@ -1,6 +1,6 @@
 {
   "name": "@drupal-forge/server-operations-debug",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -19,5 +19,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "latest"
-  }
+  },
+  "description": "Drupal runtime ops & incident evidence: watchdog, runtime logs, queues, cron, cache, updates, health"
 }
