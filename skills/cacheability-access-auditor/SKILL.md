@@ -131,3 +131,31 @@ Include:
 - residual coverage gaps and recommended tooling not currently installed
 
 Never describe the codebase as cache-safe when a promised surface or runtime propagation remained unverified.
+
+## Structured contract for `dev-validatecode` routing
+
+When invoked as a specialist subagent by `dev-validatecode` (see `New-MCP-Servers.md` §4
+step 9), this skill runs under a structured contract *in addition to* the report above. The
+guardrails and workflow prose above remain the source of truth for *how* the analysis is
+performed; this section only defines the calling contract.
+
+### Accepted Input
+
+- `validation_run_id` — the orchestration run this call belongs to (scopes `qa/runs/<validation-run-id>/`).
+- `requirement_ids[]` — requirement IDs (at their current revision) this call must evaluate.
+- `changeset_slice` — only the changed paths/surfaces routed to this specialist, never the whole changeset.
+
+Evaluate only the provided slice and requirements. Missing upstream evidence is a coverage
+limitation, never silently reconstructed.
+
+### Structured Output
+
+Return the normal Markdown report AND a compact structured result:
+
+- `specialist_id`: `cacheability-access-auditor`
+- `verdict`: `PASS` | `FAIL` | `BLOCKED` | `DEGRADED` | `NOT_RUN` (aggregate precedence `FAIL` > `BLOCKED` > `PASS`; a degraded or non-executable check is never promoted to `PASS`). Unverified runtime propagation of cache metadata is `DEGRADED` or `BLOCKED`, never `PASS`.
+- `findings[]` — each with location, evidence, severity, and the `requirement_id` it bears on.
+- `coverage_notes` — surfaces/requirements not fully evaluated and why.
+- `artifact_path` — path under `qa/runs/<validation-run-id>/` where this specialist's detailed artifact was written.
+
+Persist the artifact; do not collapse degraded coverage into success.

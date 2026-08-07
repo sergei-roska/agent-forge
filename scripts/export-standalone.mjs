@@ -41,6 +41,11 @@ function pickExternalDeps(serverId, deps) {
     external.push('playwright');
     external.push('playwright-core');
     external.push('chromium-bidi');
+    // pngjs is CommonJS and relies on dynamic require('util'/'zlib'); bundling it into an
+    // ESM output produces a "Dynamic require ... is not supported" runtime error. Keep it
+    // (and its consumer pixelmatch) external so npm installs them at the standalone package.
+    if (deps.pngjs) external.push('pngjs');
+    if (deps.pixelmatch) external.push('pixelmatch');
   }
   return external;
 }

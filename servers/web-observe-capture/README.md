@@ -5,23 +5,45 @@ MCP server for visual truth and DOM-level observation. It provides screenshot ca
 ## ✨ Features
 
 - **Session-Aware Browser**: Maintain state (auth, cookies) across multiple tool calls via `session_id`.
+- **Actor-Aware Sessions**: Open anonymously (default) or, on allowlisted environments, as an authenticated actor. Credentials, tokens, cookies, and one-time login URLs are never returned or logged.
 - **Precise Screenshots**: Capture full page, specific viewports, or targeted regions/selectors.
+- **Real Baseline Comparison**: Perceptual screenshot diff against a baseline PNG with an actual `PASS`/`FAIL`/`BLOCKED` verdict and diff artifacts.
 - **Bounded DOM Inspection**: Retrieve HTML/Text excerpts with automatic truncation to save tokens.
 - **Geometric Analysis**: Inspect bounding boxes, styles, and visibility for layout debugging.
 - **Structural Snapshots**: Get a narrative summary of the page structure without raw HTML noise.
 
-## 🧰 Available Tools (8)
+## 🧰 Available Tools (9)
 
 | Tool | Purpose |
 |---|---|
-| `open_page_session` | Start a new browser session for a URL. |
+| `open_page_session` | Start a new browser session for a URL, optionally as an authenticated actor. |
 | `capture_full_page_screenshot` | High-resolution capture of the entire page. |
 | `capture_viewport_screenshot` | Capture only what is currently visible. |
 | `capture_region_screenshot` | Capture specific coordinates or a selector. |
 | `capture_page_snapshot` | Narrative summary of top DOM nodes. |
 | `inspect_dom_excerpt` | Targeted HTML/Text retrieval (bounded). |
 | `inspect_layout` | Audit bounding boxes and CSS styles. |
+| `compare_screenshot_baseline` | Perceptual diff of the current page against a baseline PNG. |
 | `close_page_session` | Cleanup browser resources. |
+
+## 🔐 Actor Contract & Environment Allowlisting
+
+`open_page_session` accepts an optional Actor contract. **Anonymous is always the default** and needs no configuration. Authenticated actors are gated by `.web-observe-capture.json` (see `.web-observe-capture.example.json`):
+
+- `anonymous` — always permitted, on any URL.
+- `ephemeral_account` — permitted **only** on `local`-class (local/disposable) environments that enable the `drush_uli` driver. Uses a Drush one-time login link (never returned or logged). `actor_id` is a uid or username.
+- `preprovisioned_account` — permitted **only** on approved `shared_non_production` environments. Credentials are resolved from environment-variable *references* (`username_env` / `password_env`) — never raw values in config. `actor_id` is the account reference name.
+- Production-class environments **strictly prohibit** authenticated sessions.
+
+When a requested authenticated actor cannot be satisfied, `open_page_session` opens **no** session and returns a distinct status so traceability can tell the cases apart:
+
+| Status | Meaning |
+|---|---|
+| `ENVIRONMENT_NOT_ALLOWLISTED` | URL matches no allowlisted environment, the actor type is not allowed there, or it is a production-class target. |
+| `DRIVER_UNAVAILABLE` | The required auth driver (e.g. Drush) could not run. |
+| `ACCOUNT_NOT_CONFIGURED` | The referenced account or its secret references are missing/unset. |
+
+Session metadata records `actor_type`, `provenance` (`anonymous` / `ephemeral_account` / `preprovisioned_account`), and `role` — never a credential.
 
 ### Tool Schema Details
 
@@ -32,13 +54,22 @@ Starts a browser session for a given URL and returns a `session_id` used by all 
   * `wait_until` (string, optional, default `"networkidle"`): Playwright wait state: `"load"` | `"domcontentloaded"` | `"networkidle"` | `"commit"`.
   * `width` (number, optional, default `1280`): Viewport width in px.
   * `height` (number, optional, default `720`): Viewport height in px.
+  * `actor_type` (string, optional, default `"anonymous"`): `"anonymous"` | `"ephemeral_account"` | `"preprovisioned_account"`. See the Actor Contract section.
+  * `actor_id` (string, optional): For `ephemeral_account`, a uid or username; for `preprovisioned_account`, the account reference name. Never pass raw credentials.
 * **Returns**:
   ```json
   {
     "session_id": "uuid-string-here",
     "url": "https://example.com",
     "title": "Example Page",
-    "viewport": { "width": 1280, "height": 720 }
+    "viewport": { "width": 1280, "height": 720 },
+    "actor": {
+      "actor_type": "anonymous",
+      "provenance": "anonymous",
+      "role": null,
+      "environment_id": null,
+      "environment_class": null
+    }
   }
   ```
 
@@ -173,7 +204,39 @@ Generates a token-efficient DOM outline showing element hierarchy, tag, ID, clas
   }
   ```
 
-#### 8. `close_page_session`
+#### 8. `compare_screenshot_baseline`
+Captures the current page and runs a real perceptual diff (pixelmatch) against a baseline PNG.
+* **Parameters**:
+  * `session_id` (string, required): Session UUID.
+  * `baseline_path` (string, required): Absolute path to the baseline reference PNG.
+  * `tolerance` (number, optional, default `0.05`): Aggregate diff tolerance `0..1`. `PASS` only when dimensions match and the diff ratio is `<= tolerance`.
+  * `full_page` (boolean, optional, default `false`): Compare the full scrollable page instead of the viewport.
+* **Behavior**:
+  * A missing or unreadable baseline returns `verdict: "BLOCKED"` — never a silent `PASS`.
+  * A dimension mismatch is a real `FAIL` (the overlap is still diffed and reported).
+  * A capture without comparison cannot independently produce an automated `PASS`.
+* **Returns**:
+  ```json
+  {
+    "session_id": "uuid-string-here",
+    "verdict": "FAIL",
+    "match": false,
+    "diff_percentage": 0.1234,
+    "diff_pixels": 12340,
+    "total_pixels": 100000,
+    "tolerance": 0.05,
+    "dimensions_match": true,
+    "current_path": "/abs/artifacts/viewport_...png",
+    "baseline_path": "/abs/baseline.png",
+    "diff_path": "/abs/artifacts/viewport_..._diff.png",
+    "viewport": { "width": 1280, "height": 720 },
+    "browser": { "name": "chromium", "version": "..." },
+    "platform": "linux",
+    "actor": { "actor_type": "anonymous", "provenance": "anonymous", "role": null }
+  }
+  ```
+
+#### 9. `close_page_session`
 Closes the Playwright browser context and releases all session resources.
 * **Parameters**:
   * `session_id` (string, required): Session UUID to close.

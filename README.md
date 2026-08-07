@@ -20,6 +20,7 @@ Deployable MCP servers:
 - `drupal-render-theming` - template resolution, preprocess chains, SDCs, and layout inspection.
 - `drupal-runtime-inspect` - runtime Drupal entity, field, module, theme, and permission inspection.
 - `drupal-testing` - test capability inspection, discovery, deterministic selection, safe execution, quality checks, scaffolding, and artifacts.
+- `drupal-sandbox` - **optional, disabled-by-default** controlled-mutation boundary: opaque snapshots and disposable-clone create/restore/destroy behind an explicit opt-in gate.
 - `local-memory-indexer` - write-only local indexing and embedding pipeline.
 - `local-memory-search` - read-only local retrieval, context packs, and diagnostics.
 - `web-observe-capture` - browser screenshots and DOM/layout observation.
@@ -32,6 +33,11 @@ If you are an AI Coding Agent, you can install and configure the Drupal-facing M
 1. **Install Globally**: Run the following command to install the Drupal-facing server packages on the user's machine:
    ```bash
    npm install -g @drupal-forge/server-codebase-introspect @drupal-forge/server-config-intelligence @drupal-forge/server-content-model @drupal-forge/server-operations-debug @drupal-forge/server-render-theming @drupal-forge/server-runtime-inspect @drupal-forge/server-testing @drupal-forge/server-web-observe-capture
+   ```
+
+   The optional controlled-mutation sandbox is installed separately and is **disabled by default** (enabling it is a separate, explicit decision — see `servers/drupal-sandbox/README.md`):
+   ```bash
+   npm install -g @drupal-forge/server-sandbox
    ```
 
 2. **Configure Client**: Read the unified JSON configuration in the next section and merge/append it into the user's MCP client configuration file (e.g. `~/.config/Claude/claude_desktop_config.json` on Linux/macOS, or `%APPDATA%/Claude/claude_desktop_config.json` on Windows).
@@ -76,6 +82,19 @@ Add the following block to your MCP client configuration (e.g. `claude_desktop_c
     "web-observe-capture": {
       "command": "npx",
       "args": ["-y", "@drupal-forge/server-web-observe-capture"]
+    }
+  }
+}
+```
+
+*Optional:* to also enable the controlled-mutation sandbox (disabled by default until `.drupal-sandbox.json` sets `"enabled": true`), add:
+
+```json
+{
+  "mcpServers": {
+    "drupal-sandbox": {
+      "command": "npx",
+      "args": ["-y", "@drupal-forge/server-sandbox"]
     }
   }
 }

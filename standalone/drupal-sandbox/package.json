@@ -1,0 +1,23 @@
+{
+  "name": "@drupal-forge/server-sandbox",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "server-sandbox": "dist/index.js"
+  },
+  "scripts": {
+    "build": "node -e \"console.log('Standalone bundle is prebuilt')\"",
+    "start": "node dist/index.js"
+  },
+  "allowScripts": {},
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "latest"
+  }
+}

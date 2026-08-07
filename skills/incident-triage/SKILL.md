@@ -32,8 +32,12 @@ first line of output.
   exception: its purpose is to hit the proxy from outside as a client would.
 - There is no `drupal-db-ops` server. All `debug_*` tools live on
   `drupal-operations-debug` and require Drush bootstrap. When bootstrap fails, skip them
-  and rely on HTTP, container logs, `drupal-codebase-introspect`, and
+  and rely on HTTP, `drupal-operations-debug` `inspect_runtime_logs` (non-bootstrap CLI
+  PHP / PHP-FPM / webserver / container logs), `drupal-codebase-introspect`, and
   `local-memory-search`.
+- `inspect_runtime_logs` returns `LOG_SOURCE_UNAVAILABLE` per source when it cannot read a
+  log — treat that as a coverage gap, never as "no errors". It is the MCP path for the same
+  container/PHP logs you would otherwise read by hand.
 - Call `local-memory-search` `index_status` before search. Incomplete embeddings mean
   keyword-only coverage — say so.
 - Establish installed Drupal major only as report context. Verify version-sensitive
@@ -54,7 +58,10 @@ first line of output.
    down. Drush success does not refute that.
 5. If HTTP shows 500: stack serves; application error path is in play.
 6. Without bootstrap, state blind spots: no watchdog via MCP, no route/service/plugin
-   registry, no queue/cron/cache/update tools.
+   registry, no queue/cron/cache/update tools. Runtime logs are still reachable — call
+   `drupal-operations-debug` `inspect_runtime_logs` (sources `php_cli`, `php_fpm`,
+   `webserver`, `container`) for the fatal that killed bootstrap, and treat each
+   `LOG_SOURCE_UNAVAILABLE` as a named coverage gap.
 
 ### 2. Signals
 
@@ -71,12 +78,16 @@ Use `drupal-operations-debug` only when bootstrap succeeded:
    or narrow type/query and report remaining bounded coverage.
 4. Remember `query` matches the stored message template via SQL `LIKE`, not necessarily
    the fully rendered message returned in `message`. Say so when reporting "no matches".
-5. Before concluding from watchdog alone, read the PHP error log. Check `.lando/php.ini`
-   for an `error_log` directive first: absent one, PHP fatals go to the appserver
-   container's log rather than any host path, so read them with `lando logs -s appserver`
-   (add `--follow` only for a live reproduction). If a path is configured, it is a path
-   *inside* the container — reach it through `lando`, never by reading the host filesystem.
-   Treat missing log access as a coverage gap, not as "no fatal".
+5. Before concluding from watchdog alone, read the PHP error log. Prefer
+   `drupal-operations-debug` `inspect_runtime_logs` (`sources: ["php_cli","php_fpm",
+   "webserver","container"]`, with `query` / `severity` filters) — it reads the same logs
+   without bootstrap and returns `LOG_SOURCE_UNAVAILABLE` per source you must report as a
+   gap. Fall back to Bash only for what it cannot reach: check `.lando/php.ini` for an
+   `error_log` directive first; absent one, PHP fatals go to the appserver container's log
+   rather than any host path, so read them with `lando logs -s appserver` (add `--follow`
+   only for a live reproduction). If a path is configured, it is a path *inside* the
+   container — reach it through `lando`, never by reading the host filesystem. Treat missing
+   log access as a coverage gap, not as "no fatal".
 
 ### 3. Subsystems
 
@@ -109,7 +120,14 @@ If the complaint is post-deploy, or drift is plausible:
 4. `drupal-codebase-introspect` `trace_runtime_to_code` to map a runtime symbol from a
    stack trace to a file. Filter finder noise yourself; do not trust a derived `module`
    field.
-5. Search prior art in the repo (and project memory if available) for the same failure.
+5. Once a suspect file/entity is mapped, `drupal-codebase-introspect`
+   `trace_code_references` gives the static inbound edges (what else touches it) so a
+   regression is correlated to its blast radius, not read in isolation. Unsupported dynamic
+   references stay explicit gaps.
+6. If the incident is tied to a recent test or deploy run, correlate against that run's
+   evidence (e.g. `drupal-testing` artifacts for a known `test_run_id`) rather than
+   re-deriving it. Never invent a run id.
+7. Search prior art in the repo (and project memory if available) for the same failure.
 
 ### 6. Rank hypotheses
 
@@ -132,7 +150,8 @@ Include:
 1. Lane / bootstrap + HTTP (first line)
 2. Probe results (bootstrap, HTTP status class)
 3. Ranked hypotheses with evidence and strength
-4. Watchdog / PHP-log coverage notes (dblog unavailable, log unread, etc.)
+4. Watchdog / runtime-log coverage notes (dblog unavailable, any
+   `LOG_SOURCE_UNAVAILABLE` from `inspect_runtime_logs`, log unread, etc.)
 5. Subsystem anomalies worth a human look
 6. Config handoff status (none / suspected / handed to config-deploy-gate)
 7. Code pointers (file paths) when mapped

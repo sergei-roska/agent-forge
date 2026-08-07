@@ -1,6 +1,6 @@
 {
   "name": "@drupal-forge/server-web-observe-capture",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -19,6 +19,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "latest",
-    "playwright": "^1.60.0"
+    "playwright": "^1.60.0",
+    "pngjs": "^7.0.0",
+    "pixelmatch": "^6.0.0"
   }
 }

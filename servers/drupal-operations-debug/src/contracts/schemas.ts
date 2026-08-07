@@ -79,6 +79,21 @@ export const StateSystemSchema = z.object({
   ),
 });
 
+export const InspectRuntimeLogsSchema = z.object({
+  project_root: projectRootField,
+  sources: z
+    .array(z.enum(['php_cli', 'php_fpm', 'webserver', 'container']))
+    .optional()
+    .describe(
+      'Which non-bootstrap log sources to inspect. Default: all applicable to the detected environment ' +
+      '(Lando/DDEV/Docker route php/fpm/webserver through the container stream).',
+    ),
+  lines: z.number().int().min(1).max(5000).optional().default(200).describe('Max lines returned per source (tail). Default 200, max 5000.'),
+  query: z.string().optional().describe('Case-insensitive substring filter applied to log lines before tailing.'),
+  severity: z.string().optional().describe('Best-effort severity keyword filter (e.g. error, warning, fatal, deprecated). Matches the log line text.'),
+  container_service: z.string().optional().describe('Service name (Lando/DDEV) or container name/id (Docker). Docker requires this explicitly.'),
+});
+
 export const EnvironmentSummarySchema = z.object({
   project_root: projectRootField,
   include_runtime_versions: z.boolean().optional().describe('When true, adds php_version, db_driver, and cache_backend_default to the response. These fields are omitted when false (default).'),

@@ -1,5 +1,6 @@
 import { buildEnvelope } from '@agent-forge/mcp-core';
 import { DrushRunner } from '../runtime/drushRunner.js';
+import { RuntimeLogsAdapter } from '../ops/runtimeLogs.js';
 import { WatchdogAdapter } from '../ops/watchdog.js';
 import { QueuesAdapter } from '../ops/queues.js';
 import { CronAdapter } from '../ops/cron.js';
@@ -19,7 +20,8 @@ import {
   FailedOperationsSchema,
   RuntimeHealthSchema,
   StateSystemSchema,
-  EnvironmentSummarySchema
+  EnvironmentSummarySchema,
+  InspectRuntimeLogsSchema
 } from '../contracts/schemas.js';
 
 // Helper to find root from args
@@ -137,6 +139,32 @@ export const debugTools: any[] = [
       return buildEnvelope({
         summary: `Site Health: ${health.alerts.length > 0 ? 'Issues detected' : 'Operational'}`,
         data: [health],
+      });
+    }
+  },
+  {
+    name: 'inspect_runtime_logs',
+    description:
+      'Inspect non-bootstrap runtime logs (CLI PHP, PHP-FPM, webserver, container stderr) across Lando/DDEV/Docker/local. Does NOT require Drupal bootstrap — use it when debug_* tools are unavailable. Unreadable sources return LOG_SOURCE_UNAVAILABLE with a reason and are never reported as clean/empty logs.',
+    inputSchema: InspectRuntimeLogsSchema.shape,
+    handler: async (args: any) => {
+      const adapter = new RuntimeLogsAdapter(getRootDir(args));
+      const sources = await adapter.collect({
+        sources: args.sources,
+        lines: args.lines,
+        query: args.query,
+        severity: args.severity,
+        container_service: args.container_service,
+      });
+      const readCount = sources.filter((s) => s.status === 'READ').length;
+      const unavailable = sources.filter((s) => s.status === 'LOG_SOURCE_UNAVAILABLE').map((s) => s.source);
+      const warnings = unavailable.length
+        ? [`Unavailable log sources: ${unavailable.join(', ')} (see per-source detail; not reported as clean).`]
+        : undefined;
+      return buildEnvelope({
+        summary: `Inspected ${sources.length} log source(s); ${readCount} readable, ${unavailable.length} unavailable.`,
+        data: sources,
+        warnings,
       });
     }
   },

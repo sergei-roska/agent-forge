@@ -1,0 +1,44 @@
+<!--
+  TEMPLATE — NOT A LIVE SPEC.
+  This is a starting point for a *consuming Drupal project's* policy layer. It is not wired
+  into any agent-forge skill by itself. Copy it into your project as `AGENTS.md` (dropping
+  the `.template`/`.dist` suffixes), then fill in the project-specific values below before
+  treating it as authoritative. Until adopted and completed by a project, its behavior must
+  not be assumed.
+-->
+
+# AGENTS (Project Policy Template)
+
+> **Adopting project must fill in:** quality-check commands and CLI fallbacks, branch
+> naming, base branch, PR targets (including any dual-PR rule), and escalation contacts.
+
+This is the project-policy layer that `dev-shipcode` and `ticket-handoff` read. Keep
+delivery mechanics (branch/PR/CI) here, not inside the generic validation skills.
+
+## Quality checks
+
+Route required checks through `drupal-testing` when available, retaining a project CLI
+fallback:
+
+- **Tests:** prefer `drupal-testing:run_test` against allowlisted runner targets. Fallback:
+  `<project phpunit/vitest command>`.
+- **Coding standards:** prefer `drupal-testing:run_quality_checks` (PHPCS `Drupal` +
+  `DrupalPractice`, PHPStan/phpstan-drupal, Rector/Drupal Check dry-run, Twig CS, ESLint,
+  Stylelint, `composer validate`/audit). Fallback: `<project phpcs command>`.
+- Autofix (PHPCBF, etc.) is out of scope for the validation path; run it deliberately and
+  separately.
+
+## Branch, PR & delivery rules
+
+- Branch naming: `<category>/<issue-id>`, `<category>` ∈ `{feature, bugfix, hotfix, test}`.
+- Base branch: `<fill in>`. Required PR target(s): `<fill in>`.
+- Dual-PR / changelog / release-note reminders: `<fill in or state "none">`.
+- Confirm the issue ID before branch creation; require explicit user confirmation for
+  branch, commit, and push actions.
+
+## CI as independent evidence
+
+- A local `PASS` never overrides a failing or missing mandatory CI run.
+- Record CI status, workflow URL, commit SHA, and failed jobs in the delivery verdict.
+
+<!-- Fill in project-specific commands, targets, and reminders here. -->

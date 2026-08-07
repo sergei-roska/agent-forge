@@ -18,7 +18,6 @@ models/
 
 # --- Local Operational Context (Internal) ---
 # These are local files for AI context and standalone testing
-docs/
 .standalone-smoke/
 servers/web-observe-capture/artifacts/
 .agent-forge/artifacts/drupal-testing/

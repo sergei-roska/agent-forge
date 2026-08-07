@@ -7,6 +7,17 @@
   "source_of_truth": "browser",
   "capabilities": {
     "tools": true
-  }
+  },
+  "related_servers": [
+    "drupal-testing",
+    "drupal-render-theming"
+  ],
+  "prohibitions": [
+    "Must never return or log credentials, tokens, cookies, one-time login URLs, or browser storage state.",
+    "Must never open an authenticated session against a production-class environment.",
+    "Must never authenticate against a URL that is not explicitly allowlisted in .web-observe-capture.json.",
+    "Must never silently downgrade an unavailable authenticated actor to anonymous; the distinct failure code is surfaced instead.",
+    "Must never treat a capture-only screenshot as an automated PASS, or promote a BLOCKED baseline comparison to PASS."
+  ]
 }
 

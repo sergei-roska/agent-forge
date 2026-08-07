@@ -19,12 +19,14 @@ etc.).
 | `drupal-codebase-introspect` | Static code inventory and finders | Files on disk |
 | `local-memory-search` | Hybrid / keyword / graph search over the local index | Existing index |
 | `drupal-operations-debug` | `debug_*` health, watchdog, queues, cron, cache, updates | Drush bootstrap |
+| `drupal-operations-debug` | `inspect_runtime_logs` (CLI PHP / PHP-FPM / webserver / container stderr) | **No bootstrap** — Lando/DDEV/Docker/local log access; unreadable sources return `LOG_SOURCE_UNAVAILABLE` |
 | `drupal-config-intelligence` | Config inspect, drift, deps, impact, split/recipe | Drush for active; sync YAML without |
 | `drupal-content-model` | Editorial model, field usage, references, displays | Drush bootstrap |
 | `drupal-runtime-inspect` | Entity types, bundles, fields, modules, themes, routes, services, plugins | Drush bootstrap |
 | `drupal-render-theming` | Theme state, templates, preprocess, SDC, render arrays | Drush bootstrap |
 | `web-observe-capture` | Browser sessions, screenshots, DOM/layout | Playwright + reachable URL |
 | `drupal-testing` | Test capability inspection, discovery, execution, quality checks, scaffolding, artifacts | Filesystem for discovery; explicit allowlisted prerequisites for execution |
+| `drupal-sandbox` | **Optional** controlled-mutation boundary: opaque snapshots + disposable-clone create/restore/destroy | **Not a runtime rung.** Disabled by default; mutation tools hard-gated on `enabled:true` + allowlisted local/disposable target |
 | `local-memory-indexer` | Index build/resume (write path) | Explicit user approval |
 
 Test capabilities are orthogonal to these runtime lanes. Use `drupal-testing:inspect_test_environment`; never infer Unit, Kernel, Functional, FunctionalJavascript, or JavaScript availability from a successful Drupal bootstrap.

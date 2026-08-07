@@ -1,13 +1,45 @@
 import { chromium, Browser, BrowserContext, Page } from 'playwright';
 import { v4 as uuidv4 } from 'uuid';
 
+export interface SessionActor {
+  /** anonymous | ephemeral_account | preprovisioned_account */
+  actor_type: string;
+  /** Identity provenance recorded for traceability. Never a credential. */
+  provenance: string;
+  /** Logical role label when known (never a credential). */
+  role: string | null;
+  environment_id: string | null;
+  environment_class: string | null;
+}
+
 export interface Session {
   id: string;
   context: BrowserContext;
   page: Page;
   url: string;
   createdAt: Date;
+  actor: SessionActor;
 }
+
+export interface OpenSessionOptions {
+  viewport?: { width: number; height: number };
+  wait_until?: 'load' | 'domcontentloaded' | 'networkidle' | 'commit';
+  actor?: SessionActor;
+  /**
+   * Optional authentication step run against the fresh page before it navigates to the
+   * target URL. It may perform its own navigation (e.g. to a login form or one-time link);
+   * it must never return or log credentials.
+   */
+  authenticate?: (page: Page) => Promise<void>;
+}
+
+const ANONYMOUS_ACTOR: SessionActor = {
+  actor_type: 'anonymous',
+  provenance: 'anonymous',
+  role: null,
+  environment_id: null,
+  environment_class: null,
+};
 
 export class BrowserManager {
   private static instance: BrowserManager;
@@ -30,16 +62,27 @@ export class BrowserManager {
     return this.browser;
   }
 
-  async openSession(url: string, options: any = {}): Promise<Session> {
+  async openSession(url: string, options: OpenSessionOptions = {}): Promise<Session> {
     const browser = await this.ensureBrowser();
     const context = await browser.newContext({
       viewport: options.viewport || { width: 1280, height: 720 },
       userAgent: 'Mozilla/5.0 (Forge MCP Server; Browser Observation)',
       ignoreHTTPSErrors: true,
     });
-    
+
     const page = await context.newPage();
-    await page.goto(url, { waitUntil: options.wait_until || 'networkidle' });
+
+    try {
+      if (options.authenticate) {
+        await options.authenticate(page);
+      }
+      await page.goto(url, { waitUntil: options.wait_until || 'networkidle' });
+    } catch (error) {
+      // Tear down the context so a failed authenticated open never leaves a dangling,
+      // partially-authenticated session behind.
+      await context.close().catch(() => undefined);
+      throw error;
+    }
 
     const sessionId = uuidv4();
     const session: Session = {
@@ -48,6 +91,7 @@ export class BrowserManager {
       page,
       url,
       createdAt: new Date(),
+      actor: options.actor ?? ANONYMOUS_ACTOR,
     };
 
     this.sessions.set(sessionId, session);
@@ -56,6 +100,13 @@ export class BrowserManager {
 
   async getSession(sessionId: string): Promise<Session | undefined> {
     return this.sessions.get(sessionId);
+  }
+
+  getBrowserVersion(): { name: string; version: string } {
+    return {
+      name: 'chromium',
+      version: this.browser?.version() ?? 'unknown',
+    };
   }
 
   async closeSession(sessionId: string) {

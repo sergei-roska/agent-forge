@@ -14,6 +14,8 @@ import {
   findPreprocessFunctionsTool,
   findDrushCommandsTool,
   traceRuntimeToCodeTool,
+  classifyChangesetTool,
+  traceCodeReferencesTool,
   summarizeCodeInventoryTool
 } from './tools/codeTools.js';
 
@@ -48,6 +50,8 @@ const tools = [
   findPreprocessFunctionsTool(rootDir),
   findDrushCommandsTool(rootDir),
   traceRuntimeToCodeTool(rootDir),
+  classifyChangesetTool(rootDir),
+  traceCodeReferencesTool(rootDir),
   summarizeCodeInventoryTool(rootDir),
 ];
 

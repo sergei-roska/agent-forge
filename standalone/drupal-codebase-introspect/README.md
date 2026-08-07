@@ -11,7 +11,7 @@ MCP server for mapping Drupal runtime behaviors to actionable file locations.
 - **Heuristic Discovery**: Introspects custom modules, preprocess functions, and Drush commands.
 - **Universal Root Detection**: Automatically handles `web/`, `docroot/`, and root-based Drupal installations.
 
-## 🧰 Available Tools (11)
+## 🧰 Available Tools (13)
 
 | Tool | Purpose |
 |---|---|
@@ -24,8 +24,16 @@ MCP server for mapping Drupal runtime behaviors to actionable file locations.
 | `find_controller_handlers` | Map routes to controllers, methods, and files. |
 | `find_preprocess_functions` | Identify preprocess functions for hooks and themes. |
 | `find_drush_commands` | Locate classes providing custom Drush commands. |
-| `trace_runtime_to_code` | Unified entry point for symbolic-to-file resolution. |
+| `trace_runtime_to_code` | Resolve one runtime symbol to its DEFINING code (route/service/hook/…). |
+| `classify_changeset` | Classify a Git changeset into Drupal surfaces + specialist routes (normalized `ChangesetItem[]`). |
+| `trace_code_references` | Trace blast-radius reference edges TO a target (`ReferenceEdge[]`). |
 | `summarize_code_inventory` | Structured count of custom modules, services, and routes. Use for initial codebase orientation. |
+
+### Changeset & reference tracing (for TDD / QA orchestration)
+
+- **`classify_changeset`** (`mode`: `staged` | `worktree` | `range`, optional `base`/`head`): returns `data[0].items` as normalized `ChangesetItem[]` (`{ path, status, surfaces[], changed_symbols[], changed_lines[] }`) plus `specialist_routes[]`. The `items` array is shaped to pass verbatim as `drupal-testing:select_tests_for_changeset`'s `changeset`. It reports classification facts only — comparing them against spec allowed/do-not-touch scope is the orchestrator's job.
+- **`trace_code_references`** (`targets[]`): returns `data[0].edges` as normalized `ReferenceEdge[]` (`{ source, target, edge_type, confidence, evidence }`) for `select_tests_for_changeset`'s `reference_edges`, plus `unsupported_dynamic_references` and bounded-coverage warnings. It never claims a complete dependency graph.
+- **`trace_runtime_to_code` vs `trace_code_references`**: the former resolves a single runtime symbol to the code that *defines* it; the latter finds everything that *references* a target (opposite direction). Pick deliberately.
 
 ## 🚀 Installation & Configuration
 

@@ -1,0 +1,14 @@
+{
+  "enabled": false,
+  "artifact_dir": ".agent-forge/artifacts/drupal-sandbox",
+  "retention_days": 7,
+  "allowed_targets": [
+    {
+      "id": "local-disposable",
+      "class": "disposable",
+      "uri": "https://my-project.lndo.site",
+      "database_key": "sandbox",
+      "note": "Points at a dedicated disposable database connection declared as $databases['sandbox'] in settings.local.php. Enabling this file (enabled:true) is a separate, explicit decision from installing the server."
+    }
+  ]
+}

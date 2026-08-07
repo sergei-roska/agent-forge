@@ -1,0 +1,24 @@
+{
+  "id": "drupal-sandbox",
+  "name": "Drupal Sandbox",
+  "description": "Optional controlled-mutation boundary: opaque database snapshots and disposable-clone create/restore/destroy. A separate safety boundary, not a runtime rung. Every mutation tool is disabled by default behind an explicit opt-in config gate.",
+  "version": "0.1.0",
+  "capabilities": {
+    "tools": true
+  },
+  "domain": "sandbox",
+  "source_of_truth": "database",
+  "related_servers": [
+    "drupal-testing",
+    "drupal-operations-debug"
+  ],
+  "prohibitions": [
+    "Must never run a mutation tool unless .drupal-sandbox.json explicitly sets enabled:true AND the resolved target passes the environment allowlist. This is a hard gate, not a warning.",
+    "Must never operate against a shared or production target; only local/disposable classes are eligible.",
+    "Must never return or read raw SQL contents; snapshots are opaque dumps written to the protected artifact area.",
+    "Must never restore or destroy a target that was not created and fingerprinted by this sandbox service.",
+    "Must never destroy a disposable clone without explicit target confirmation.",
+    "Must never read or write artifacts outside the configured project-scoped artifact directory.",
+    "Must never call another MCP server directly."
+  ]
+}

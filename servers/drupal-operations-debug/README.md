@@ -8,7 +8,10 @@ Based on **Spec 05**, this server focuses on high-signal diagnostics while maint
 
 ## Capabilities
 
-The server implements **9 core diagnostic tools**:
+The server implements **10 core diagnostic tools**:
+
+### Non-Bootstrap Logs
+- **`inspect_runtime_logs`**: Inspects runtime logs *without* requiring a Drupal bootstrap — CLI PHP, PHP-FPM, webserver, and container stderr across Lando, DDEV, Docker, and local environments. Use it when `debug_*` (Drush-backed) tools are unavailable. Parameters: `sources[]` (`php_cli` | `php_fpm` | `webserver` | `container`, default: all applicable), `lines` (tail, default 200, max 5000), `query` (substring filter), `severity` (keyword filter), `container_service` (service name for Lando/DDEV; required container name/id for Docker). Each source returns `status` of `READ` or `LOG_SOURCE_UNAVAILABLE` with a `detail` reason — a missing source is **never** reported as a clean, empty log.
 
 ### Runtime & Health
 - **`debug_runtime_health`**: Composite health check across maintenance mode, pending DB/entity updates, and cron status. Returns `health_status` (`OK`/`WARNING`), `alerts[]`, and optionally `domains{}` and `next_steps[]`.

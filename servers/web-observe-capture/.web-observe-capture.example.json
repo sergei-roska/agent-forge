@@ -1,0 +1,38 @@
+{
+  "actor_authentication_enabled": false,
+  "project_root": null,
+  "environments": [
+    {
+      "id": "local",
+      "class": "local",
+      "url_patterns": [
+        "http://localhost",
+        "http://127.0.0.1",
+        "*.lndo.site",
+        "*.ddev.site"
+      ],
+      "allowed_actor_types": ["anonymous", "ephemeral_account"],
+      "drivers": ["drush_uli"]
+    },
+    {
+      "id": "staging",
+      "class": "shared_non_production",
+      "url_patterns": ["https://staging.example.com"],
+      "allowed_actor_types": ["anonymous", "preprovisioned_account"],
+      "accounts": {
+        "qa_editor": {
+          "role": "editor",
+          "username_env": "WOC_STAGING_QA_EDITOR_USER",
+          "password_env": "WOC_STAGING_QA_EDITOR_PASS",
+          "login_path": "/user/login"
+        }
+      }
+    },
+    {
+      "id": "production",
+      "class": "production",
+      "url_patterns": ["https://www.example.com"],
+      "allowed_actor_types": ["anonymous"]
+    }
+  ]
+}

@@ -14,6 +14,9 @@ import { ControllerResolver } from '../resolvers/controllers.js';
 import { PreprocessResolver } from '../resolvers/preprocess.js';
 import { DrushResolver } from '../resolvers/drush.js';
 import { RuntimeTraceResolver } from '../resolvers/runtimeTrace.js';
+import { collectChangeset, type ClassifyMode } from '../repo/changeset.js';
+import { buildChangesetItems, deriveSpecialistRoutes } from '../analysis/surfaces.js';
+import { traceReferences } from '../resolvers/referenceTrace.js';
 
 // Cache instances to maintain fast lookups across requests in the same session
 let phpScanner: PhpScanner;
@@ -237,7 +240,7 @@ export const findDrushCommandsTool = (rootDir: string): ToolDefinition => ({
 
 export const traceRuntimeToCodeTool = (rootDir: string): ToolDefinition => ({
   name: 'trace_runtime_to_code',
-  description: 'Resolve a runtime symbol to ranked code locations. Delegates to domain-specific resolvers. Prefer domain-specific tools when symbol type is certain.',
+  description: 'Resolve a single runtime symbol (route/service/hook/preprocess/plugin/form_class) to ranked DEFINING code locations. Delegates to domain-specific resolvers. Prefer domain-specific tools when symbol type is certain. NOT the same as trace_code_references, which traces the opposite direction — who REFERENCES a target across the codebase (blast radius).',
   inputSchema: {
     domain: z.enum(['route', 'service', 'hook', 'preprocess', 'plugin', 'form_class']).describe(
       'Symbol kind: ' +
@@ -260,6 +263,85 @@ export const traceRuntimeToCodeTool = (rootDir: string): ToolDefinition => ({
         summary: `Resolved ${args.domain}: [${args.identifier}] to ${data.length} ranked locations.`,
         data,
         source: 'codebase',
+      });
+    } catch (e: any) {
+      return buildEnvelope({ summary: `Error: ${e.message}`, data: [], source: 'codebase' });
+    }
+  },
+});
+
+export const classifyChangesetTool = (rootDir: string): ToolDefinition => ({
+  name: 'classify_changeset',
+  description:
+    'Classify a Git changeset into Drupal surface classes. Returns normalized ChangesetItem[] ' +
+    '({ path, status, surfaces[], changed_symbols[], changed_lines[] }) suitable for passing ' +
+    "verbatim as drupal-testing:select_tests_for_changeset's `changeset`, plus required/optional " +
+    'specialist routes. This reports classification facts only — comparing them against the spec ' +
+    "allowed/do-not-touch scope is the caller's job. Distinct from trace_code_references (edges) and " +
+    'trace_runtime_to_code (runtime symbol → code).',
+  inputSchema: {
+    mode: z.enum(['staged', 'worktree', 'range']).default('worktree').describe(
+      'staged = git diff --cached; worktree = unstaged working tree + untracked; range = base..head diff.',
+    ),
+    base: z.string().optional().describe('Base ref for range mode (e.g. origin/main). Required when mode=range.'),
+    head: z.string().optional().describe('Head ref for range mode. Defaults to the working tree when omitted.'),
+  } as any,
+  handler: async (args) => {
+    try {
+      const mode = (args.mode as ClassifyMode) ?? 'worktree';
+      const changes = await collectChangeset(rootDir, mode, args.base as string, args.head as string);
+      const items = await buildChangesetItems(rootDir, changes);
+      const specialist_routes = deriveSpecialistRoutes(items);
+      const surfaces = [...new Set(items.flatMap((item) => item.surfaces))].sort();
+      return buildEnvelope({
+        summary: `Classified ${items.length} changed path(s) into ${surfaces.length} surface class(es).`,
+        data: [
+          {
+            mode,
+            base: args.base ?? null,
+            head: args.head ?? null,
+            item_count: items.length,
+            surfaces,
+            items,
+            specialist_routes,
+          },
+        ],
+        source: 'codebase',
+      });
+    } catch (e: any) {
+      return buildEnvelope({ summary: `Error: ${e.message}`, data: [], source: 'codebase' });
+    }
+  },
+});
+
+export const traceCodeReferencesTool = (rootDir: string): ToolDefinition => ({
+  name: 'trace_code_references',
+  description:
+    'Deterministically trace blast-radius reference edges for supported targets (PHP hook names, ' +
+    'service IDs, route names, config keys, template files, library ids, SDC ids, migration ids). ' +
+    'Returns ReferenceEdge[] ({ source, target, edge_type, confidence, evidence }) suitable for ' +
+    "passing as drupal-testing:select_tests_for_changeset's `reference_edges`, plus unsupported " +
+    'dynamic references and bounded-coverage warnings. It never claims a complete dependency graph. ' +
+    'Distinct from trace_runtime_to_code, which resolves a single runtime symbol to its defining code ' +
+    '(the opposite direction).',
+  inputSchema: {
+    targets: z.array(z.string().min(1)).min(1).describe(
+      'Identifiers/paths to trace references TO. Examples: "node_insert" (hook), "entity_type.manager" ' +
+      '(service), "entity.node.canonical" (route), "system.site" (config), "node.html.twig" (template), ' +
+      '"mymodule/global-styling" (library), "mymodule:card" (SDC).',
+    ),
+    max_edges_per_target: z.number().int().min(1).max(200).optional().default(40).describe('Bound on edges per target. Default 40.'),
+  } as any,
+  handler: async (args) => {
+    try {
+      const result = await traceReferences(rootDir, args.targets as string[], {
+        maxEdgesPerTarget: args.max_edges_per_target as number,
+      });
+      return buildEnvelope({
+        summary: `Traced ${result.edges.length} reference edge(s) across ${(args.targets as string[]).length} target(s).`,
+        data: [result],
+        source: 'codebase',
+        warnings: result.coverage_warnings,
       });
     } catch (e: any) {
       return buildEnvelope({ summary: `Error: ${e.message}`, data: [], source: 'codebase' });
