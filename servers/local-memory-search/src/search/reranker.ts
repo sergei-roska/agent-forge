@@ -2,11 +2,12 @@ import { getConfig } from '../config.js';
 import type { ScoredResult } from './types.js';
 
 /**
- * Optional LLM re-rank via qwen3.5:9b on Ollama (Spec 08.2 §2.3 step 6).
+ * Cross-encoder re-rank via OpenRouter /rerank endpoint (qwen/qwen3-reranker-8b).
  *
- * Sends the top-N (≤20) candidates and asks for a re-ordered index list. If
- * Ollama is unreachable or the response is unusable, returns `applied: false`
- * and the original order — the caller emits the `rerank_unavailable` warning.
+ * Takes the top-N candidates (<=20) and sends them to the /rerank endpoint.
+ * Each document is the chunk's text snippet. Returns sorted results with highest
+ * relevance_score first. If the API is unreachable or returns an error, returns
+ * `applied: false` and the original order - the caller emits the `rerank_unavailable` warning.
  */
 export interface RerankOutcome {
   results: ScoredResult[];
@@ -21,94 +22,58 @@ export async function rerankWithLlm(
   if (results.length <= 1) return { results, applied: false };
 
   const cfg = getConfig();
+  if (!cfg.openrouterApiKey) return { results, applied: false };
+
   const candidates = results.slice(0, Math.min(maxCandidates, results.length));
+  const tail = results.slice(candidates.length);
 
-  const numbered = candidates
-    .map((r, i) => {
-      const snippet = (r.row.text ?? r.row.raw_text ?? '').slice(0, 400).replace(/\s+/g, ' ');
-      return `[${i}] ${r.row.file_path} (${r.row.function_name ?? r.row.class_name ?? 'top-level'}): ${snippet}`;
-    })
-    .join('\n');
+  // Build document texts for the reranker. Use the chunk text truncated to 400 chars.
+  const documents = candidates.map((r) =>
+    (r.row.text ?? r.row.raw_text ?? '').slice(0, 400).replace(/\s+/g, ' '),
+  );
 
-  const prompt =
-    `You are re-ranking code/document search results for the query: "${query}".\n` +
-    `Below are ${candidates.length} candidates, each prefixed with an index.\n` +
-    `Return ONLY a JSON array of the candidate indices ordered from most to least relevant. ` +
-    `Include every index exactly once. No prose.\n\n${numbered}`;
+  const baseUrl = cfg.openrouterBaseUrl.replace(/\/+$/, '');
 
   try {
-    const res = await fetch(`${cfg.ollamaBaseUrl}/api/generate`, {
+    const res = await fetch(`${baseUrl}/rerank`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${cfg.openrouterApiKey}`,
+        'HTTP-Referer': 'https://github.com/agent-forge',
+        'X-Title': 'Agent Forge Local Memory Search',
+      },
       body: JSON.stringify({
         model: cfg.rerankModel,
-        prompt,
-        stream: false,
-        format: 'json',
-        options: { temperature: 0 },
+        query,
+        documents,
+        top_n: candidates.length,
       }),
       signal: AbortSignal.timeout(20_000),
     });
+
     if (!res.ok) return { results, applied: false };
 
-    const json = (await res.json()) as { response?: string };
-    const order = parseOrder(json.response ?? '', candidates.length);
-    if (!order || order.length === 0) return { results, applied: false };
+    const json = (await res.json()) as {
+      results?: { index: number; relevance_score: number }[];
+    };
 
-    const uniqueIndices = Array.from(new Set(order));
-    if (uniqueIndices.length === 0) return { results, applied: false };
+    if (!Array.isArray(json.results) || json.results.length === 0) {
+      return { results, applied: false };
+    }
 
-    const reordered = uniqueIndices.map((idx) => candidates[idx]!);
-    const remaining = candidates.filter((_, idx) => !uniqueIndices.includes(idx));
+    // Sort by relevance_score descending, then map back to ScoredResult.
+    const sorted = [...json.results].sort((a, b) => b.relevance_score - a.relevance_score);
+    const reordered = sorted
+      .map((r) => candidates[r.index])
+      .filter((r): r is ScoredResult => r !== undefined);
 
-    // Preserve any tail beyond the reranked window.
-    const tail = results.slice(candidates.length);
-    return { results: [...reordered, ...remaining, ...tail], applied: true };
+    // Append any candidates not returned by the reranker (edge case), then the tail.
+    const returnedIndices = new Set(sorted.map((r) => r.index));
+    const unreturned = candidates.filter((_, i) => !returnedIndices.has(i));
+
+    return { results: [...reordered, ...unreturned, ...tail], applied: true };
   } catch {
     return { results, applied: false };
   }
-}
-
-export function parseOrder(text: string, n: number): number[] | null {
-  const cleaned = text.trim();
-
-  // 1. Try parsing directly as JSON
-  try {
-    const parsed = JSON.parse(cleaned);
-    const order = extractArray(parsed, n);
-    if (order) return order;
-  } catch {
-    // fallback to regex
-  }
-
-  // 2. Try regex extraction of first bracketed block
-  const match = cleaned.match(/\[[\s\S]*?\]/);
-  if (match) {
-    try {
-      const parsed = JSON.parse(match[0]);
-      const order = extractArray(parsed, n);
-      if (order) return order;
-    } catch {
-      // ignore
-    }
-  }
-
-  return null;
-}
-
-function extractArray(val: unknown, n: number): number[] | null {
-  if (Array.isArray(val)) {
-    return val.map((x) => Number(x)).filter((x) => Number.isInteger(x) && x >= 0 && x < n);
-  }
-  if (typeof val === 'object' && val !== null) {
-    // Look for any array property
-    for (const key of Object.keys(val)) {
-      const prop = (val as Record<string, unknown>)[key];
-      if (Array.isArray(prop)) {
-        const order = prop.map((x) => Number(x)).filter((x) => Number.isInteger(x) && x >= 0 && x < n);
-        if (order.length > 0) return order;
-      }
-    }
-  }
-  return null;
 }

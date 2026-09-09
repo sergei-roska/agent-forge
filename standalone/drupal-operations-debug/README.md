@@ -130,7 +130,7 @@ Detect pending `hook_update_N` and entity definition updates.
 | `include_pending` | boolean | No | When `true`, adds a `details` map with pending update hook numbers keyed by module name. |
 | `include_failed` | boolean | No | Reserved for future use. Currently has no effect. |
 
-**Output fields:** `pending_schema_updates` (object - module name → array of pending update numbers), `pending_entity_updates` (bool). Plus `details` (object) when `include_pending=true`.
+**Output fields:** `pending_schema_updates` (object - module name -> array of pending update numbers), `pending_entity_updates` (bool). Plus `details` (object) when `include_pending=true`.
 
 ---
 

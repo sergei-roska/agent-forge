@@ -8,7 +8,7 @@ import { openChunksTable } from '../../storage/lancedb.js';
 import { probeVectorDim, resolveEmbedModelFor, type BackendOption } from './EmbeddingBackendFactory.js';
 import { createEmbeddingBackend } from './EmbeddingBackendFactory.js';
 import { recordIndexProvenance } from './backendGuard.js';
-import { GraniteEnricher } from '../enrichment/GraniteEnricher.js';
+import { OpenRouterEnricher, type EnrichResult } from '../enrichment/OpenRouterEnricher.js';
 import type { EmbeddingBackend } from './EmbeddingBackend.js';
 import { SCHEMA_VERSION } from '../../constants.js';
 import { getConfig } from '../../config.js';
@@ -167,7 +167,7 @@ export class EmbedConsumer {
     const vectorDim = opts.vectorDim ?? (await probeVectorDim(backend));
     const batchSize = opts.batchSize ?? backend.batchSize;
     const embedModel =
-      backend.model ?? opts.embedModel ?? resolveEmbedModelFor(backend.name, cfg);
+      backend.model ?? opts.embedModel ?? resolveEmbedModelFor(cfg);
 
     // Open LanceDB table (create with correct dims if new)
     let table: lancedb.Table;
@@ -182,7 +182,7 @@ export class EmbedConsumer {
     // Optional enricher
     const enricher =
       opts.enrich !== false
-        ? new GraniteEnricher(cfg.enrichModel, cfg.ollamaBaseUrl)
+        ? new OpenRouterEnricher(cfg.enrichModel)
         : null;
 
     this.runs.update(runId, {
@@ -316,8 +316,8 @@ export class EmbedConsumer {
     // partway through. Surface it as a warning rather than letting the run look clean.
     if (enrichMisses > 0) {
       const warning =
-        `enrichment produced no summary/tags for ${enrichMisses} chunk(s) — those chunks were embedded from raw text only ` +
-        `(model "${cfg.enrichModel}" at ${cfg.ollamaBaseUrl})`;
+        `enrichment produced no summary/tags for ${enrichMisses} chunk(s) - those chunks were embedded from raw text only ` +
+        `(model "${cfg.enrichModel}" via OpenRouter at ${cfg.openrouterBaseUrl})`;
       log.warn('enrichment degraded during run', { enrich_misses: enrichMisses, model: cfg.enrichModel });
       const warnings = JSON.parse((this.runs.getById(runId)?.warnings ?? '[]') as string) as string[];
       warnings.push(warning);
@@ -335,9 +335,9 @@ export class EmbedConsumer {
 
   private async enrichBatch(
     batch: ChunkQueueRow[],
-    enricher: GraniteEnricher | null,
+    enricher: OpenRouterEnricher | null,
     concurrency: number,
-  ): Promise<(ReturnType<GraniteEnricher['enrich']> extends Promise<infer T> ? T : never)[]> {
+  ): Promise<(EnrichResult | null)[]> {
     if (!enricher) return batch.map(() => null);
 
     const results = new Array(batch.length).fill(null);

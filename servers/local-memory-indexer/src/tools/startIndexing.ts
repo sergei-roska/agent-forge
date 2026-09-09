@@ -9,7 +9,7 @@ export function makeStartIndexingTool(coordinator: RunCoordinator): ToolDefiniti
   return {
     name: 'start_indexing',
     description:
-      'Start async indexing run; returns run_id (poll get_indexing_status). Default backend=gemini with NO silent fallback. Use when index_status/search says vectors missing or user requests reindex. Do NOT use for search queries; ollama/other backends require confirm_backend=true after asking the user.',
+      'Start async indexing run; returns run_id (poll get_indexing_status). Uses OpenRouter embeddings. Use when index_status/search says vectors missing or user requests reindex. Do NOT use for search queries.',
     inputSchema: startIndexingInputShape,
 
     handler: async (rawArgs) => {
@@ -32,19 +32,9 @@ export function makeStartIndexingTool(coordinator: RunCoordinator): ToolDefiniti
           );
         }
 
-        // Nothing was started. Surfaced as an error envelope on purpose: the agent
-        // must relay this to the user and get an answer, not retry on its own.
-        if (result.status === 'needs_confirmation') {
-          return err(
-            ErrorCode.BACKEND_CONFIRMATION_REQUIRED,
-            `Indexing NOT started for "${args.project_path}". ${result.message}`,
-            { ...result.confirmation, status: 'needs_confirmation' },
-          );
-        }
-
         return ok(
-          `Indexing started for "${args.project_path}" on ${result.backend ?? 'the configured backend'}` +
-            `${result.embed_model ? ` (${result.embed_model})` : ''} — phases: [${result.phases.join(', ')}]. ` +
+          `Indexing started for "${args.project_path}" on ${result.backend ?? 'openrouter'}` +
+            `${result.embed_model ? ` (${result.embed_model})` : ''} - phases: [${result.phases.join(', ')}]. ` +
             `Poll with get_indexing_status(run_id: "${result.run_id}").`,
           result,
         );

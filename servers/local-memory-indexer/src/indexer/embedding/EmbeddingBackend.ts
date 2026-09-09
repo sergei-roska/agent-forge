@@ -10,7 +10,7 @@ export interface HealthCheckResult {
 }
 
 export interface BackendCapabilities {
-  name: 'ollama' | 'gemini' | 'openrouter';
+  name: 'openrouter';
   model: string;
   available: boolean;
   gpuAccelerated: boolean;
@@ -19,18 +19,8 @@ export interface BackendCapabilities {
   estimatedThroughput: string;
 }
 
-export interface ModelVerificationResult {
-  loaded: boolean;
-  modelInfo?: {
-    name: string;
-    size?: number;
-    digest?: string;
-    dimensions?: number;
-  };
-}
-
 export interface EmbeddingBackend {
-  readonly name: 'ollama' | 'gemini' | 'openrouter';
+  readonly name: 'openrouter';
   readonly batchSize: number;
   /** Model that produces the vectors. Recorded as index provenance. */
   readonly model?: string;

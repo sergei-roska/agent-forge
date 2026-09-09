@@ -23,7 +23,7 @@ MCP server for explaining Drupal's complex template resolution, preprocess chain
 | `inspect_library_attachments` | List `#attached` library names and top-level `drupalSettings` keys for a node or block render. |
 | `inspect_blocks_and_regions` | List blocks in the default theme: id, label, region, plugin_id, weight, status. Optionally filter by region. |
 | `inspect_sdc_components` | Without `component_id`: summary list (id, extension, path, has_schema). With `component_id`: raw plugin definition object. Requires SDC module. |
-| `summarize_render_path` | End-to-end summary: theme_hook → template name/path, preprocess count, library count. Fast overview before deeper inspection. |
+| `summarize_render_path` | End-to-end summary: theme_hook -> template name/path, preprocess count, library count. Fast overview before deeper inspection. |
 
 ### Shared Optional Parameter
 

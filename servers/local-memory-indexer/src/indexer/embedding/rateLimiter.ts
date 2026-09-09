@@ -53,22 +53,22 @@ export class SlidingWindowRateLimiter {
    * then records the usage and resolves.
    *
    * Throws immediately, instead of waiting, when requestCount or tokenCount alone exceed
-   * the window's total capacity — no amount of waiting ever frees enough room for a request
+   * the window's total capacity - no amount of waiting ever frees enough room for a request
    * that is larger than the whole budget, so looping would wait forever with no error and no
-   * progress. Callers (e.g. GeminiBackend's auto-split) are expected to keep shrinking a batch
+   * progress. Callers are expected to keep shrinking a batch
    * until each piece fits; this only fires once a piece can no longer be split further.
    */
   async acquire(requestCount: number, tokenCount: number): Promise<void> {
     if (requestCount > this.maxRpm) {
       throw new Error(
         `Rate limiter: a single request needs ${requestCount} requests, but the budget is ${this.maxRpm} RPM. ` +
-          'This can never fit within the window — refusing to wait forever.',
+          'This can never fit within the window - refusing to wait forever.',
       );
     }
     if (tokenCount > this.maxTpm) {
       throw new Error(
         `Rate limiter: a single request needs ~${tokenCount} tokens, but the budget is ${this.maxTpm} TPM. ` +
-          'This can never fit within the window — refusing to wait forever. Raise GEMINI_MAX_TPM or shrink the input.',
+          'This can never fit within the window - refusing to wait forever. Raise max TPM or shrink the input.',
       );
     }
 

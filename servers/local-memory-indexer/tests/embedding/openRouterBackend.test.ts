@@ -39,12 +39,12 @@ describe('OpenRouterBackend', () => {
   });
 
   it('reports capabilities correctly', async () => {
-    const backend = new OpenRouterBackend('google/gemini-embedding-2', 'test-or-key', 20);
+    const backend = new OpenRouterBackend(undefined, 'test-or-key', 20);
     const caps = await backend.getCapabilities();
 
     expect(caps.name).toBe('openrouter');
-    expect(caps.model).toBe('google/gemini-embedding-2');
+    expect(caps.model).toBe('qwen/qwen3-embedding-8b');
     expect(caps.available).toBe(true);
-    expect(caps.dimensions).toBe(3072);
+    expect(caps.dimensions).toBe(4096);
   });
 });

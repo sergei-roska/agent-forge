@@ -52,36 +52,27 @@ projects you trust and only with absolute paths you control.
 | `include_globs` | string[] | - | Glob allowlist; index only matching paths (e.g. `["src/**/*.ts"]`). |
 | `exclude_globs` | string[] | - | Extra globs to exclude beyond built-in defaults. |
 | `max_file_size_kb` | integer | `512` | Skip files larger than this (KB). |
-| `batch_size` | integer | `15` | Phase 2 embedding batch size (default 15 for Gemini, 20 for Ollama). |
-| `enrich` | boolean | `true` | Generate chunk summary + tags via LLM before embedding. Requires Ollama; the run is refused if the model is unreachable, so pass `false` to index without it. |
-| `backend` | enum | `"gemini"` | Embedding backend: `"gemini"` or `"ollama"` (`"auto"` is a deprecated alias for `"gemini"`). No automatic fallback - see below. |
-| `confirm_backend` | boolean | `false` | Required (`true`) to run any backend other than `"gemini"`. |
+| `batch_size` | integer | `20` | Phase 2 embedding batch size (default: 20). |
+| `enrich` | boolean | `true` | Generate chunk summary + tags via LLM before embedding (`meta-llama/llama-3.2-3b-instruct:free`). The run is refused if the model is unreachable, so pass `false` to index without it. |
 | `priority` | enum | `"background"` | Embedding queue priority: `"user_focus"`, `"recent"`, or `"background"`. |
 
-#### Backend selection
+#### Backend and provenance
 
-Embeddings come from Gemini (`gemini-embedding-2`) by default. There is **no fallback chain**:
+Embeddings and chunk enrichments are powered exclusively by **OpenRouter**:
 
-- If Gemini is unavailable for any reason, `start_indexing` fails immediately with
-  `EMBEDDING_BACKEND_UNAVAILABLE` and nothing is started. It never substitutes a local
-  model, because vectors from a different model are not comparable to the ones already
-  in the index.
-- Ollama (`qwen3-embedding:4b`) must be requested explicitly *and* confirmed:
-  call with `backend: "ollama"`, relay the returned `needs_confirmation` details to the
-  user, then re-invoke with `confirm_backend: true`.
-- Requesting a backend that disagrees with the existing index fails with
-  `BACKEND_INDEX_MISMATCH`. Confirmation does not override this - run
-  `delete_project_index` first, then re-index.
+- **Embeddings**: `qwen/qwen3-embedding-8b` (4096 dimensions) via OpenRouter `/embeddings`.
+- **Chunk Enrichment**: `meta-llama/llama-3.2-3b-instruct:free` via OpenRouter `/chat/completions`.
+- If OpenRouter is unavailable (e.g. missing API key or network failure), `start_indexing` fails immediately with
+  `EMBEDDING_BACKEND_UNAVAILABLE` or `ENRICHMENT_BACKEND_UNAVAILABLE`.
+- Requesting an index whose existing metadata was built with an incompatible backend, model, or dimension
+  fails with `BACKEND_INDEX_MISMATCH` to protect the vector space from corruption. Run `delete_project_index`
+  first to wipe an old index before re-indexing with OpenRouter.
 
-Because indexing is **incremental**, the backend and model that produced a project's
-vectors are recorded in the `index_meta` table, and every subsequent run is validated
-against them - twice: once before starting (backend name), and again after probing the
-live backend (actual model and vector dimension), which catches a change *within* one
-provider such as a different `EMBED_DIMENSION`. Nothing is written until both pass.
+Because indexing is **incremental**, the backend, model, and vector dimension that produced a project's
+vectors are recorded in the `index_meta` table, and every subsequent run is validated against them.
 
-Read the current provenance any time via `get_indexing_status` → `index_provenance`
-(`embed_backend`, `embed_model`, `vector_dim`), so a backend can be chosen up front
-rather than learned from a rejection.
+Read current provenance any time via `get_indexing_status` -> `index_provenance`
+(`embed_backend`, `embed_model`, `vector_dim`).
 
 ### `get_indexing_status`
 
@@ -120,25 +111,18 @@ Provide at least one of `run_id` or `project_path`.
 
 ## 🤖 Model Stack & Strategy
 
-- **Embedding Model**: `gemini-embedding-2` via Google Gemini API (`backend="gemini"`) or OpenRouter (`backend="openrouter"`, model `google/gemini-embedding-2`). Key loaded from `GEMINI_API_KEY`/`GOOGLE_API_KEY` or `OPENROUTER_API_KEY`/`OPENAI_API_KEY`.
-- **Opt-in Local Model**: `qwen3-embedding:4b` via Ollama (`backend="ollama"`). Not a fallback - see [Backend selection](#backend-selection).
-- **Chunk Enrichment**: `granite4.1:3b` via Ollama.
+- **Embedding Model**: `qwen/qwen3-embedding-8b` (4096 dimensions) via OpenRouter. API key loaded from `OPENROUTER_API_KEY` / `OPENAI_API_KEY` or `~/.config/agent-forge/openrouter.key`.
+- **Chunk Enrichment**: `meta-llama/llama-3.2-3b-instruct:free` via OpenRouter.
 
 > [!IMPORTANT]
 > The search server must use the **same embedding model** that produced the index. Vector spaces are model-specific; switching models requires re-indexing. The model that produced each project's index is recorded in `index_meta` and enforced on every run.
 
 > [!WARNING]
-> An API key is required for cloud backends (`gemini` or `openrouter`). Without one, `start_indexing` fails with `EMBEDDING_BACKEND_UNAVAILABLE` - it does **not** quietly index with a local model instead.
+> An OpenRouter API key is required. Without one, `start_indexing` fails with `EMBEDDING_BACKEND_UNAVAILABLE`.
 
 ## 🚀 Installation & Configuration
 
-Gemini / OpenRouter needs an API key. For Gemini direct, put it in `~/.config/agent-forge/gemini.key` (`chmod 600`) or set `GEMINI_API_KEY`. For OpenRouter, put it in `~/.config/agent-forge/openrouter.key` (`chmod 600`) or set `OPENROUTER_API_KEY`. Shared with the search server.
-
-Ollama is needed for chunk enrichment, and for the opt-in local embedding backend:
-```bash
-ollama pull granite4.1:3b   # required when enrich=true (the default)
-ollama pull qwen3-embedding:4b   # only for backend="ollama"
-```
+OpenRouter requires an API key. Save it in `~/.config/agent-forge/openrouter.key` (`chmod 600`) or set the `OPENROUTER_API_KEY` environment variable. The key file is shared with the search server.
 
 With `enrich=true` (the default), an unreachable enrichment model fails the run with
 `ENRICHMENT_BACKEND_UNAVAILABLE` rather than producing an index with empty summaries
@@ -147,8 +131,8 @@ and tags. Pass `enrich=false` to index without them.
 Typical workflow:
 ```
 start_indexing(project_path: "/abs/path/to/project")
-  → get_indexing_status(project_path: "/abs/path/to/project")   # poll until completed
-  → configure local-memory-search and query the index
+  -> get_indexing_status(project_path: "/abs/path/to/project")   # poll until completed
+  -> configure local-memory-search and query the index
 ```
 
 ## 🔋 Environment Variables
@@ -157,17 +141,17 @@ start_indexing(project_path: "/abs/path/to/project")
 |---|---|---|
 | `LOCAL_VECTOR_SEARCH_DATA_ROOT` | `~/.agent-forge/local-memory-search` | Shared data root (must match the search server). |
 | `LOCAL_VECTOR_SEARCH_DEFAULT_PROJECT` | `process.cwd()` | Default `project_path` when omitted by downstream tools. |
-| `EMBED_MODEL` | *(per-backend default)* | Model override. Defaults: `gemini-embedding-2` (Gemini), `google/gemini-embedding-2` (OpenRouter), `qwen3-embedding:4b` (Ollama). |
-| `EMBED_DIMENSION` | *(auto)* | Optional vector dimension override for Gemini (e.g. `3072`, `1536`, `768`). |
-| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | - | Google API key. Takes precedence over any key file. |
-| `OPENROUTER_API_KEY` / `OPENAI_API_KEY` | - | OpenRouter API key. Takes precedence over any key file. |
-| `GEMINI_MAX_RPM` | `90` | Maximum Requests Per Minute for Gemini rate limiter. |
-| `GEMINI_MAX_TPM` | `27000` | Maximum Tokens Per Minute for Gemini rate limiter. |
-| `GOOGLE_API_KEY_FILE` | - | Explicit path to a key file. |
-| *(key file)* | `~/.config/agent-forge/gemini.key` | Default key file, shared with the search server. Legacy `~/.google_api_key` is still read, but last. |
-| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama base URL. |
-| `ENRICH_MODEL` | `granite4.1:3b` | Chunk enrichment model override. |
+| `OPENROUTER_API_KEY` / `OPENAI_API_KEY` | - | OpenRouter API key. Takes precedence over key files. |
+| `OPENROUTER_API_KEY_FILE` | - | Explicit path to a key file. |
+| *(key file)* | `~/.config/agent-forge/openrouter.key` | Default key file, shared with the search server. Fallbacks: `~/.config/agent-forge/openai.key`, `~/.openrouter_api_key`. |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter API base URL. |
+| `EMBED_MODEL` | `qwen/qwen3-embedding-8b` | Embedding model override. |
+| `EMBED_DIMENSION` | `4096` | Optional vector dimension override. |
+| `ENRICH_MODEL` | `meta-llama/llama-3.2-3b-instruct:free` | Chunk enrichment model override. |
+| `ENRICH_CONCURRENCY` | `4` | Concurrent chunk enrichment requests. |
 | `MAX_FILE_SIZE_KB` | `512` | Default max file size for scanning. |
+| `SCAN_WORKERS` | *(auto)* | Discovery scan worker threads (default: half physical cores). |
+| `HASH_CONCURRENCY` | *(auto)* | Fingerprint hashing concurrency (default: half physical cores). |
 
 Indexed data layout per project:
 

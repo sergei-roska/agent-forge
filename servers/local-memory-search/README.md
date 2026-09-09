@@ -18,13 +18,13 @@ search latency is never impacted by background indexing writes.
   Rank Fusion, an exact-identifier boost, recency boost, and relevance-gap
   filtering.
 - **Graceful degradation, never an error** - every tool returns a usable result
-  set with a `warnings[]` array. The cascade is: lock → brute-force ANN → FTS →
-  SQLite `LIKE`; embedding down → keyword-only (`alpha=0`); LanceDB missing →
+  set with a `warnings[]` array. The cascade is: lock -> brute-force ANN -> FTS ->
+  SQLite `LIKE`; embedding down -> keyword-only (`alpha=0`); LanceDB missing ->
   SQLite fallback.
 - **Per-project isolation** - every query is filtered by `project_path` **and**
   `schema_version`; no cross-project federation.
 - **Agent-ready context packs** - token-budgeted excerpts with optional neighbor
-  expansion and optional `granite4.1:3b` LLM re-ranking.
+  expansion and optional `qwen/qwen3-reranker-8b` cross-encoder re-ranking.
 
 ## 🧰 Available Tools (15, read-only)
 
@@ -96,7 +96,7 @@ The `filters` object is strictly validated. The supported keys (all optional) ar
   - `max_chars` (integer, default `12000`): Total char budget for all excerpts.
   - `include_neighbors` (boolean, default `true`): Append adjacent chunks.
   - `neighbor_hops` (integer, default `1`): Expansion depth (0-3).
-  - `rerank` (boolean, default `false`): LLM rerank via `granite4.1:3b`.
+  - `rerank` (boolean, default `false`): Cross-encoder re-ranking via `qwen/qwen3-reranker-8b` using the OpenRouter `/rerank` endpoint.
   - `truncate_strategy` (enum: `"middle" | "tail" | "head"`, default `"middle"`).
   - `filters` (object, optional): Pre-filter hits.
   - `alpha` (number, default `0.65`).
@@ -149,25 +149,26 @@ The `filters` object is strictly validated. The supported keys (all optional) ar
 
 ## 🤖 Model Stack & Strategy
 
-- **Query Embedding Model**: whatever produced the index - `gemini-embedding-2` (Google Gemini API) or `qwen3-embedding:4b` (Ollama). Not a configuration choice; see below.
-- **Query-Time Re-ranking**: `granite4.1:3b` via Ollama.
+- **Query Embedding Model**: `qwen/qwen3-embedding-8b` (4096 dimensions) via OpenRouter by default. For legacy indexes, the encoder matches the index provenance or vector dimension (see below).
+- **Query-Time Re-ranking**: `qwen/qwen3-reranker-8b` via OpenRouter `/rerank`.
 
 > [!IMPORTANT]
 > The query MUST be encoded with the same model that produced the index - vector spaces are model-specific. This is enforced, not assumed.
 
 ### How the query encoder is chosen
 
-The index declares it. The indexer records the backend, model and dimension it used
+The index declares it. The indexer records the backend, model, and dimension it used
 in the `index_meta` table of the shared SQLite state DB, and the search server reads
 that row before encoding a query. There is **no fallback chain**:
 
-- Provenance says `gemini` or `openrouter` (3072D Gemini vector space) → the query is encoded by Google Gemini API (`gemini-embedding-2`).
-- Provenance says `ollama` → the query is encoded by Ollama.
-- No `index_meta` row (index built before provenance tracking) → the encoder is
-  inferred from the LanceDB vector dimension (3072 → Gemini, 2560 → Ollama) and an
+- Provenance says `openrouter` (4096D vector space) -> the query is encoded via OpenRouter (`qwen/qwen3-embedding-8b`).
+- Provenance says `gemini` (3072D vector space) -> the query is encoded via OpenRouter legacy Gemini endpoint (`google/gemini-embedding-2`).
+- Provenance says `ollama` (2560D vector space) -> the query is encoded via legacy local Ollama (`qwen3-embedding:4b`).
+- No `index_meta` row (index built before provenance tracking) -> the encoder is
+  inferred from the LanceDB vector dimension (4096 -> OpenRouter, 3072 -> Gemini, 2560 -> Ollama) and an
   `index_provenance_inferred` warning is returned. Re-run `start_indexing` to
   record it properly.
-- Neither available → the semantic leg is skipped with `index_provenance_unknown`
+- Neither available -> the semantic leg is skipped with `index_provenance_unknown`
   rather than guessing an encoder.
 
 Every produced query vector is checked against the index's dimension; a mismatch
@@ -175,11 +176,9 @@ fails the semantic leg instead of returning meaningless nearest neighbours.
 
 ## 🚀 Installation & Configuration
 
-Ollama is needed for query-time re-ranking, and for querying an Ollama-built index:
-```bash
-ollama pull granite4.1:3b        # re-ranker
-ollama pull qwen3-embedding:4b   # only for Ollama-built indexes
-```
+OpenRouter requires an API key. Save it in `~/.config/agent-forge/openrouter.key` (`chmod 600`) or set the `OPENROUTER_API_KEY` environment variable. The key file is shared with the indexer.
+
+Re-ranking uses `qwen/qwen3-reranker-8b` via OpenRouter `/rerank`. Local Ollama is only needed if querying a legacy Ollama-built index.
 
 Index a project first via **`local-memory-indexer`**, then query here.
 
@@ -189,12 +188,14 @@ Index a project first via **`local-memory-indexer`**, then query here.
 |---|---|---|
 | `LOCAL_VECTOR_SEARCH_DATA_ROOT` | `~/.agent-forge/local-memory-search` | Shared data root (must match the indexer). |
 | `LOCAL_VECTOR_SEARCH_DEFAULT_PROJECT` | `process.cwd()` | Default `project_path` when omitted. |
-| `EMBED_DIMENSION` | *(from the index)* | Gemini output dimension. Normally unnecessary - the index's own dimension is used. |
-| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | - | Google API key. Takes precedence over any key file. |
-| `GOOGLE_API_KEY_FILE` | - | Explicit path to a key file. |
-| *(key file)* | `~/.config/agent-forge/gemini.key` | Default key file, shared with the indexer. Legacy `~/.google_api_key` is still read, but last. |
-| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama base URL. |
-| `RERANK_MODEL` | `granite4.1:3b` | LLM re-ranker for `retrieve_context_pack`. |
+| `OPENROUTER_API_KEY` / `OPENAI_API_KEY` | - | OpenRouter API key. Takes precedence over key files. |
+| `OPENROUTER_API_KEY_FILE` | - | Explicit path to a key file. |
+| *(key file)* | `~/.config/agent-forge/openrouter.key` | Default key file, shared with the indexer. Fallbacks: `~/.config/agent-forge/openai.key`, `~/.openrouter_api_key`. |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter API base URL. |
+| `EMBED_MODEL` | `qwen/qwen3-embedding-8b` | Query embedding model override. |
+| `EMBED_DIMENSION` | *(from the index)* | Vector dimension override. Normally unnecessary - the index's own dimension is used. |
+| `RERANK_MODEL` | `qwen/qwen3-reranker-8b` | Cross-encoder re-ranker model for `retrieve_context_pack`. |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama base URL (only used when querying legacy Ollama-built indexes). |
 
 ### Via npm (Recommended)
 
@@ -229,7 +230,7 @@ Index a project first via **`local-memory-indexer`**, then query here.
 
 Both servers **must share the same** `LOCAL_VECTOR_SEARCH_DATA_ROOT`.
 
-The frozen contract version is **1.0** (`server.manifest.json` →
+The frozen contract version is **1.0** (`server.manifest.json` ->
 `contract_frozen`). Tool names, required params, and the envelope shape must not
 change without a version bump.
 
@@ -412,7 +413,7 @@ When you are ready to construct a prompt for an LLM or want to verify the consis
       "rerank": true
     }
     ```
-  - **Insight:** Packs relevant snippets, expands them with neighboring lines, re-ranks them using local LLM power, and structures them into a single token-budgeted prompt context block.
+  - **Insight:** Packs relevant snippets, expands them with neighboring lines, re-ranks them using the cross-encoder re-ranker, and structures them into a single token-budgeted prompt context block.
 
 - **Tool:** `doctor_index`
   - **Parameters:**

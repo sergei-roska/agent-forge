@@ -114,7 +114,7 @@ Add the following block to your MCP client configuration (e.g. `claude_desktop_c
 }
 ```
 
-*Note: For the local memory servers, ensure Ollama is running and the required models are pulled. By default, the servers use `qwen3-embedding:4b` for vector embeddings (run `ollama pull qwen3-embedding:4b`) and `granite4.1:3b` for pre-embedding chunk enrichment and query-time re-ranking (run `ollama pull granite4.1:3b`). Adjust the path in `LOCAL_VECTOR_SEARCH_DATA_ROOT` to a suitable folder on your machine.*
+*Note: For the local memory servers (`local-memory-indexer` and `local-memory-search`), provide an OpenRouter API key via `OPENROUTER_API_KEY` (or in `~/.config/agent-forge/openrouter.key` with `chmod 600`). By default, the servers use `qwen/qwen3-embedding-8b` for vector embeddings (4096 dimensions), `meta-llama/llama-3.2-3b-instruct:free` for chunk enrichment, and `qwen/qwen3-reranker-8b` for query-time re-ranking. Adjust the index storage path via `LOCAL_VECTOR_SEARCH_DATA_ROOT` if needed (defaults to `~/.agent-forge/local-memory-search`).*
 
 ## License
 

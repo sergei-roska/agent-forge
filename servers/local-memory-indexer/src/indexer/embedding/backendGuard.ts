@@ -2,7 +2,6 @@ import type Database from 'better-sqlite3';
 import { IndexMetaRepo, type IndexMeta } from '../../storage/repositories/IndexMetaRepo.js';
 import { readExistingChunksTable } from '../../storage/lancedb.js';
 import { IndexerError, ErrorCode } from '../../errors/codes.js';
-import { DEFAULT_BACKEND } from '../../constants.js';
 import {
   describeBackend,
   nominalVectorDim,
@@ -27,20 +26,16 @@ export interface BackendDescriptor {
   vector_dim?: number;
 }
 
-export type BackendGateOutcome =
-  | { kind: 'ok'; requested: BackendDescriptor; existing: ExistingIndexFacts }
-  | {
-      kind: 'needs_confirmation';
-      requested: BackendDescriptor;
-      existing: ExistingIndexFacts;
-      message: string;
-      details: Record<string, unknown>;
-    };
+export type BackendGateOutcome = {
+  kind: 'ok';
+  requested: BackendDescriptor;
+  existing: ExistingIndexFacts;
+};
 
-function descriptorFor(backend: ResolvedBackend): BackendDescriptor {
-  const model = resolveEmbedModelFor(backend);
-  const dim   = nominalVectorDim(backend, model);
-  return dim === undefined ? { backend, model } : { backend, model, vector_dim: dim };
+function descriptorFor(_backend: ResolvedBackend = 'openrouter'): BackendDescriptor {
+  const model = resolveEmbedModelFor();
+  const dim   = nominalVectorDim(model);
+  return dim === undefined ? { backend: 'openrouter', model } : { backend: 'openrouter', model, vector_dim: dim };
 }
 
 function describeExisting(facts: ExistingIndexFacts): string {
@@ -75,10 +70,10 @@ function mismatch(
 ): IndexerError {
   return new IndexerError(
     ErrorCode.BACKEND_INDEX_MISMATCH,
-    `${reason} Existing index: ${describeExisting(facts)}. Requested: ${describeBackend(requested.backend, requested.model)}. ` +
-      'Vector spaces from different embedding models are not comparable, so they cannot be mixed in one index — ' +
-      'this is not overridable by confirmation. To switch backends, run delete_project_index for this project, ' +
-      `then start_indexing with backend="${requested.backend}".`,
+    `${reason} Existing index: ${describeExisting(facts)}. Requested: ${describeBackend(requested.model)}. ` +
+      'Vector spaces from different embedding models are not comparable, so they cannot be mixed in one index. ' +
+      'To switch backends, run delete_project_index for this project, ' +
+      'then start_indexing.',
     {
       existing_backend:     facts.meta?.embed_backend ?? (facts.legacyUnknownProvenance ? 'unknown' : null),
       existing_model:       facts.meta?.embed_model ?? null,
@@ -95,93 +90,48 @@ function mismatch(
 /**
  * Gates an embedding run against the index's existing provenance.
  *
- * Three outcomes, and no fourth:
- *  - `ok` — the run may proceed.
- *  - `needs_confirmation` — a non-default backend was named; the caller must
- *    re-invoke with confirm_backend=true after checking with the user.
- *  - throws BACKEND_INDEX_MISMATCH — the requested backend disagrees with what
- *    the index already holds. Confirmation does not unlock this; the index must
- *    be deleted first.
- *
- * Gemini is the only backend that proceeds implicitly, and only onto an index
- * that is already Gemini (or empty). Every other backend must be named
- * explicitly *and* confirmed, so a local-model run is never something the
- * indexer decided on its own.
+ * OpenRouter is now the only and default backend - no confirmation is needed.
+ * Throws BACKEND_INDEX_MISMATCH if the index was built with an incompatible backend
+ * or dimension.
  */
 export async function gateBackendAgainstIndex(
   db: Database.Database,
   projectPath: string,
-  resolved: ResolvedBackend,
-  confirmed: boolean,
 ): Promise<BackendGateOutcome> {
-  const requested = descriptorFor(resolved);
+  const requested = descriptorFor('openrouter');
   const facts     = await readExistingIndexFacts(db, projectPath);
 
   const existingBackend = facts.meta?.embed_backend;
 
-  const isGeminiCompatible =
-    (existingBackend === 'gemini' && resolved === 'openrouter') ||
-    (existingBackend === 'openrouter' && resolved === 'gemini');
+  // Reject if index was built with a different backend (incompatible vector space).
+  // 'gemini' and 'openrouter' are compatible if the model was google/gemini-embedding-2.
+  const isCompatible =
+    !existingBackend ||
+    existingBackend === 'openrouter' ||
+    existingBackend === 'gemini'; // legacy indexes built with Gemini backend
 
-  if (existingBackend && existingBackend !== resolved && !isGeminiCompatible) {
-    throw mismatch(requested, facts, `Index for this project was built with "${existingBackend}", not "${resolved}".`);
+  if (!isCompatible) {
+    throw mismatch(requested, facts, `Index was built with "${existingBackend}", not "openrouter".`);
   }
 
-  // Index written before provenance tracking: the table's fixed vector dimension
-  // is the only evidence available. Accept it only when the dimensions agree.
+  // Legacy index: dimension check.
   if (facts.legacyUnknownProvenance) {
     const expected = requested.vector_dim;
     if (expected !== undefined && facts.vectorDim !== undefined && expected !== facts.vectorDim) {
       throw mismatch(
         requested,
         facts,
-        `Existing index has ${facts.vectorDim}-dimensional vectors, incompatible with "${resolved}" (${expected}).`,
+        `Existing index has ${facts.vectorDim}-dimensional vectors, incompatible with openrouter (${expected}).`,
       );
     }
   }
 
-  if (resolved === DEFAULT_BACKEND) return { kind: 'ok', requested, existing: facts };
-
-  if (confirmed) return { kind: 'ok', requested, existing: facts };
-
-  const existingSummary = describeExisting(facts);
-  const message =
-    facts.vectorCount > 0
-      ? `Backend "${resolved}" was requested for an index already built with it (${existingSummary}). ` +
-        `This run will add ${describeBackend(resolved, requested.model)} vectors using a local model rather than the default ${DEFAULT_BACKEND}. ` +
-        'Ask the user to confirm, then re-invoke start_indexing with the same arguments plus confirm_backend=true.'
-      : `Backend "${resolved}" was requested but this project has no index yet, so there is nothing to match against. ` +
-        `A new index will be created as ${describeBackend(resolved, requested.model)} — locking the project to a local model instead of the default ${DEFAULT_BACKEND}. ` +
-        'Ask the user to confirm, then re-invoke start_indexing with the same arguments plus confirm_backend=true.';
-
-  return {
-    kind: 'needs_confirmation',
-    requested,
-    existing: facts,
-    message,
-    details: {
-      error_code:            ErrorCode.BACKEND_CONFIRMATION_REQUIRED,
-      requested_backend:     resolved,
-      requested_model:       requested.model,
-      requested_vector_dim:  requested.vector_dim ?? null,
-      existing_index:        existingSummary,
-      existing_backend:      existingBackend ?? (facts.legacyUnknownProvenance ? 'unknown' : null),
-      existing_vector_count: facts.vectorCount,
-      default_backend:       DEFAULT_BACKEND,
-      confirm_with:          { confirm_backend: true },
-    },
-  };
+  return { kind: 'ok', requested, existing: facts };
 }
 
 /**
- * Second, authoritative provenance check — run after preflight, once the real
+ * Second, authoritative provenance check - run after preflight, once the real
  * model and vector dimension are known.
- *
- * The pre-start gate can only compare backend names and *nominal* dimensions, so
- * it cannot catch a change within one provider: same backend, different model or
- * a different EMBED_DIMENSION. Left unchecked those reach mergeInsert and fail
- * partway through an incremental run, against an index that is already populated.
- * Here the probed values are compared against what the index actually holds.
  */
 export async function assertPreflightMatchesIndex(
   db: Database.Database,

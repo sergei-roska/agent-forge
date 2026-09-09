@@ -1,6 +1,6 @@
 {
   "name": "@local-memory/indexer",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "description": "Write-only local memory producer: chunk/embed project files into LanceDB (not search)",
   "type": "module",

@@ -12,7 +12,6 @@ import {
   probeVectorDim,
   createEmbeddingBackend,
   probeBackendCapabilities,
-  resolveBackendChoice,
   resolveEmbedModelFor,
   describeBackend,
   getOptimalBatchSize,
@@ -23,7 +22,7 @@ import {
   assertPreflightMatchesIndex,
   readExistingIndexFacts,
 } from './embedding/backendGuard.js';
-import { GraniteEnricher } from './enrichment/GraniteEnricher.js';
+import { OpenRouterEnricher } from './enrichment/OpenRouterEnricher.js';
 import type { EmbeddingBackend } from './embedding/EmbeddingBackend.js';
 import { IndexMetaRepo } from '../storage/repositories/IndexMetaRepo.js';
 import { IvfRebuild } from './optimization/IvfRebuild.js';
@@ -31,8 +30,6 @@ import { ConcurrencyLock } from './ConcurrencyLock.js';
 import { getConfig } from '../config.js';
 import {
   SCHEMA_VERSION,
-  DEFAULT_GEMINI_EMBED_MODEL,
-  DEFAULT_OLLAMA_EMBED_MODEL,
   DEFAULT_OPENROUTER_EMBED_MODEL,
   NOMINAL_VECTOR_DIMS,
 } from '../constants.js';
@@ -119,37 +116,11 @@ export class RunCoordinator {
     let preflight: BackendPreflight | undefined;
 
     if (phases.includes('embedding')) {
-      const resolved = resolveBackendChoice(opts.backend);
-
-      let gate;
       try {
         // Throws BACKEND_INDEX_MISMATCH when the backend disagrees with the index.
-        gate = await gateBackendAgainstIndex(db, projectPath, resolved, opts.confirm_backend ?? false);
-      } catch (e) {
-        db.close();
-        throw e;
-      }
+        await gateBackendAgainstIndex(db, projectPath);
 
-      if (gate.kind === 'needs_confirmation') {
-        db.close();
-        coordinatorLog.info('start rejected: backend confirmation required', {
-          project_path: projectPath,
-          requested_backend: resolved,
-        });
-        return {
-          run_id:       '',
-          status:       'needs_confirmation',
-          project_path: projectPath,
-          phases,
-          backend:      resolved,
-          embed_model:  gate.requested.model,
-          message:      gate.message,
-          confirmation: gate.details,
-        };
-      }
-
-      try {
-        preflight = await this._preflightBackend(resolved, opts.batch_size);
+        preflight = await this._preflightBackend(opts.batch_size);
         // Re-check with the probed model and dimension, which the pre-start gate
         // could only guess at. Catches a change within one provider before the
         // first write touches an already-populated incremental index.
@@ -202,7 +173,7 @@ export class RunCoordinator {
       phases,
       ...(preflight ? { backend: preflight.name, embed_model: preflight.model } : {}),
       message:      preflight
-        ? `Indexing started on ${describeBackend(preflight.name, preflight.model)}. Poll with get_indexing_status(run_id: "${runId}").`
+        ? `Indexing started on ${describeBackend(preflight.model)}. Poll with get_indexing_status(run_id: "${runId}").`
         : `Indexing started. Poll with get_indexing_status(run_id: "${runId}").`,
     };
   }
@@ -321,13 +292,6 @@ export class RunCoordinator {
     const recorded = new IndexMetaRepo(metaDb).get(resolvedProject)?.embed_backend;
     metaDb.close();
 
-    const resumeBackend: ResolvedBackend =
-      recorded === 'ollama' || recorded === 'gemini' || recorded === 'openrouter'
-        ? recorded
-        : run.backend_used === 'ollama' || run.backend_used === 'gemini' || run.backend_used === 'openrouter'
-          ? run.backend_used
-          : resolveBackendChoice();
-
     const startResult = await this.start({
       project_path: resolvedProject,
       phases: ['embedding'],
@@ -335,8 +299,6 @@ export class RunCoordinator {
       max_file_size_kb: 512,
       batch_size: 100,
       enrich: true,
-      backend: resumeBackend,
-      confirm_backend: true,
       priority: 'background',
     });
 
@@ -433,24 +395,19 @@ export class RunCoordinator {
     db.close();
 
     let backend_capabilities: GetIndexingStatusOutput['backend_capabilities'];
-    if (run.backend_used === 'ollama' || run.backend_used === 'gemini' || run.backend_used === 'openrouter') {
+    if (run.backend_used === 'openrouter') {
       if (this.capabilitiesCache.has(run.backend_used)) {
         backend_capabilities = this.capabilitiesCache.get(run.backend_used);
       } else {
-        const defaultModel =
-          run.backend_used === 'gemini'
-            ? DEFAULT_GEMINI_EMBED_MODEL
-            : run.backend_used === 'openrouter'
-              ? DEFAULT_OPENROUTER_EMBED_MODEL
-              : DEFAULT_OLLAMA_EMBED_MODEL;
-        const nominalDim = NOMINAL_VECTOR_DIMS[defaultModel] ?? 1536;
+        const defaultModel = DEFAULT_OPENROUTER_EMBED_MODEL;
+        const nominalDim = NOMINAL_VECTOR_DIMS[defaultModel] ?? 4096;
         backend_capabilities = {
-          name: run.backend_used,
+          name: 'openrouter',
           model: defaultModel,
           gpu_accelerated: false,
-          max_batch_size: getOptimalBatchSize(run.backend_used),
+          max_batch_size: getOptimalBatchSize(),
           dimensions: facts.meta?.vector_dim ?? nominalDim,
-          estimated_throughput: run.backend_used === 'ollama' ? 'Local GPU/CPU' : 'High (Cloud REST API)',
+          estimated_throughput: 'High (Cloud REST API)',
         };
         this.capabilitiesCache.set(run.backend_used, backend_capabilities);
       }
@@ -504,21 +461,20 @@ export class RunCoordinator {
    * substitutes a different backend.
    */
   private async _preflightBackend(
-    resolved:  ResolvedBackend,
     batchSize?: number,
   ): Promise<BackendPreflight> {
-    const model   = resolveEmbedModelFor(resolved);
-    const backend = await createEmbeddingBackend({ backend: resolved, batchSize });
+    const model   = resolveEmbedModelFor();
+    const backend = await createEmbeddingBackend({ batchSize });
     const vectorDim = await probeVectorDim(backend);
 
     coordinatorLog.info('backend preflight passed', {
-      backend: resolved,
+      backend: 'openrouter',
       model:   backend.model ?? model,
       vector_dim: vectorDim,
     });
 
     const caps = await backend.getCapabilities();
-    this.capabilitiesCache.set(resolved, {
+    this.capabilitiesCache.set('openrouter', {
       name: caps.name,
       model: caps.model,
       gpu_accelerated: caps.gpuAccelerated,
@@ -527,20 +483,15 @@ export class RunCoordinator {
       estimated_throughput: caps.estimatedThroughput,
     });
 
-    return { backend, name: resolved, model: backend.model ?? model, vectorDim };
+    return { backend, name: 'openrouter', model: backend.model ?? model, vectorDim };
   }
 
   /**
    * Verifies the enrichment model before the run starts.
-   *
-   * Enrichment failures used to be swallowed per chunk, so a run with Ollama down
-   * completed "successfully" with empty summaries and tags on every chunk. Since
-   * enrich defaults to on, that silent quality loss is refused here instead:
-   * either the model is reachable, or the caller opts out explicitly.
    */
   private async _preflightEnricher(): Promise<void> {
     const cfg = getConfig();
-    const enricher = new GraniteEnricher(cfg.enrichModel, cfg.ollamaBaseUrl);
+    const enricher = new OpenRouterEnricher(cfg.enrichModel);
 
     if (await enricher.isAvailable()) {
       coordinatorLog.info('enricher preflight passed', { model: cfg.enrichModel });
@@ -549,11 +500,11 @@ export class RunCoordinator {
 
     throw new IndexerError(
       ErrorCode.ENRICHMENT_BACKEND_UNAVAILABLE,
-      `Enrichment model "${cfg.enrichModel}" is unavailable at ${cfg.ollamaBaseUrl}. ` +
+      `Enrichment model "${cfg.enrichModel}" is unavailable via OpenRouter (${cfg.openrouterBaseUrl}). ` +
         'Indexing was NOT started, because enrichment is enabled and failing it silently would ' +
-        'produce an index with empty summaries and tags. Either start Ollama with the model pulled ' +
-        `(\`ollama pull ${cfg.enrichModel}\`), or re-invoke start_indexing with enrich=false to index without them.`,
-      { enrich_model: cfg.enrichModel, ollama_url: cfg.ollamaBaseUrl, opt_out: { enrich: false } },
+        'produce an index with empty summaries and tags. Ensure OPENROUTER_API_KEY is configured ' +
+        'or re-invoke start_indexing with enrich=false to index without them.',
+      { enrich_model: cfg.enrichModel, openrouter_url: cfg.openrouterBaseUrl, opt_out: { enrich: false } },
     );
   }
 
@@ -629,7 +580,7 @@ export class RunCoordinator {
         this.activeConsumers.set(runId, consumer);
 
         const consumerStats = await consumer.run(runId, {
-          backend:   preflight?.name ?? resolveBackendChoice(opts.backend),
+          backend:   preflight?.name ?? 'openrouter',
           embedModel: preflight?.model,
           vectorDim: preflight?.vectorDim,
           batchSize: opts.batch_size,

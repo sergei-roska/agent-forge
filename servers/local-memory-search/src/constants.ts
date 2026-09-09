@@ -14,20 +14,21 @@ export const CHUNKS_TABLE = 'chunks';
 
 // ── Embedding / enrichment models (shared local stack) ───────────────────────
 
-/**
- * Backend assumed when an index carries no provenance and its dimension gives no
- * clue. The query MUST be encoded by whatever produced the index, so this is only
- * a starting point — never a fallback the pipeline silently lands on.
- */
-export const DEFAULT_BACKEND = 'gemini' as const;
+export const DEFAULT_BACKEND = 'openrouter' as const;
 
-export const DEFAULT_GEMINI_EMBED_MODEL = 'gemini-embedding-2';
-export const DEFAULT_OLLAMA_EMBED_MODEL = 'qwen3-embedding:4b';
+export const DEFAULT_RERANK_MODEL = 'qwen/qwen3-reranker-8b';
 
-/** Nominal dimensions of the two supported models. */
+export const DEFAULT_OPENROUTER_EMBED_MODEL = 'qwen/qwen3-embedding-8b';
+
+// Legacy models for backward compat with indexes built prior to migration:
+export const LEGACY_GEMINI_EMBED_MODEL = 'gemini-embedding-2';
+export const LEGACY_OLLAMA_EMBED_MODEL = 'qwen3-embedding:4b';
+
+/** Nominal dimensions of supported models. */
 export const NOMINAL_VECTOR_DIMS: Record<string, number> = {
-  [DEFAULT_GEMINI_EMBED_MODEL]: 3072,
-  [DEFAULT_OLLAMA_EMBED_MODEL]: 2560,
+  [DEFAULT_OPENROUTER_EMBED_MODEL]: 4096, // Qwen3-Embedding-8B
+  [LEGACY_GEMINI_EMBED_MODEL]: 3072,
+  [LEGACY_OLLAMA_EMBED_MODEL]: 2560,
 };
 
 /**
@@ -36,12 +37,11 @@ export const NOMINAL_VECTOR_DIMS: Record<string, number> = {
  * model that produced it. Inference is always re-verified against the dimension
  * of the vector actually produced.
  */
-export const BACKEND_BY_VECTOR_DIM: Record<number, { backend: 'gemini' | 'ollama'; model: string }> = {
-  3072: { backend: 'gemini', model: DEFAULT_GEMINI_EMBED_MODEL },
-  2560: { backend: 'ollama', model: DEFAULT_OLLAMA_EMBED_MODEL },
+export const BACKEND_BY_VECTOR_DIM: Record<number, { backend: 'gemini' | 'ollama' | 'openrouter'; model: string }> = {
+  4096: { backend: 'openrouter', model: DEFAULT_OPENROUTER_EMBED_MODEL },
+  3072: { backend: 'gemini',     model: LEGACY_GEMINI_EMBED_MODEL },
+  2560: { backend: 'ollama',     model: LEGACY_OLLAMA_EMBED_MODEL },
 };
-
-export const DEFAULT_RERANK_MODEL = 'granite4.1:3b';
 
 // ── RRF fusion defaults (Spec 08.2 §2.3 step 3) ──────────────────────────────
 export const DEFAULT_ALPHA = 0.65;

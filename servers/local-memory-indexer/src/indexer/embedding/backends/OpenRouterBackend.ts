@@ -1,4 +1,7 @@
-import { DEFAULT_BATCH_SIZE_OLLAMA } from '../../../constants.js';
+import {
+  DEFAULT_BATCH_SIZE_OPENROUTER,
+  DEFAULT_OPENROUTER_EMBED_MODEL,
+} from '../../../constants.js';
 import { getConfig } from '../../../config.js';
 import type {
   EmbeddingBackend,
@@ -17,12 +20,12 @@ export class OpenRouterBackend implements EmbeddingBackend {
   readonly model: string;
 
   constructor(
-    model: string = 'google/gemini-embedding-2',
+    model: string = DEFAULT_OPENROUTER_EMBED_MODEL,
     apiKey?: string,
     batchSize?: number,
     baseUrl?: string,
   ) {
-    this.batchSize = batchSize ?? DEFAULT_BATCH_SIZE_OLLAMA;
+    this.batchSize = batchSize ?? DEFAULT_BATCH_SIZE_OPENROUTER;
     this.apiKey = apiKey ?? resolveOpenRouterApiKey();
     const cfg = getConfig();
     this.baseUrl = (baseUrl ?? cfg.openrouterBaseUrl ?? 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
@@ -123,7 +126,7 @@ export class OpenRouterBackend implements EmbeddingBackend {
   }
 
   async getCapabilities(): Promise<BackendCapabilities> {
-    const dimensions = this.cachedDimensions ?? 3072;
+    const dimensions = this.cachedDimensions ?? 4096;
     return {
       name: 'openrouter',
       model: this.model,
