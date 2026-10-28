@@ -19,7 +19,24 @@ export const captureTools: any[] = [
     description:
       'Open headless browser; returns session_id required by all other tools. Use FIRST before any capture/inspect. Do NOT pass raw credentials; production auth prohibited.',
     inputSchema: {
-      url: z.string().url().describe('Absolute HTTP(S) URL to navigate to.'),
+      url: z
+        .string()
+        .url()
+        .refine(
+          (val) => {
+            try {
+              const u = new URL(val);
+              if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+              const host = u.hostname.toLowerCase();
+              if (host === '169.254.169.254' || host.startsWith('169.254.') || host === 'metadata.google.internal') return false;
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          { message: 'URL must be http or https, and cannot target metadata or link-local addresses.' }
+        )
+        .describe('Absolute HTTP(S) URL to navigate to.'),
       wait_until: z
         .enum(['load', 'domcontentloaded', 'networkidle', 'commit'])
         .optional()

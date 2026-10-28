@@ -81,6 +81,15 @@ describe('search_hybrid envelope (frozen v1.0 shape)', () => {
     expect((res.data as { results: unknown[] }).results).toHaveLength(0);
     expect(res.pagination).toBeDefined();
   });
+
+  it('returns an empty page when offset is beyond the matching results', async () => {
+    const res = await call('search_hybrid', {
+      query: 'workflow', project_path: PROJECT, limit: 1, offset: 100,
+    });
+    expect((res.data as { results: unknown[] }).results).toEqual([]);
+    expect(res.pagination).toMatchObject({ limit: 1, offset: 100, total_returned: 0, has_more: false });
+    expect(res.summary).toContain('No results on this page');
+  });
 });
 
 describe('get_chunk / read_chunk_neighbors', () => {

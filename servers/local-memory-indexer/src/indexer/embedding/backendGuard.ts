@@ -57,7 +57,7 @@ export async function readExistingIndexFacts(
 
   return {
     meta,
-    vectorDim:   meta?.vector_dim ?? table.vectorDim,
+    vectorDim:   table.vectorDim,
     vectorCount: table.rowCount,
     legacyUnknownProvenance: !meta && table.rowCount > 0,
   };
@@ -147,12 +147,18 @@ export async function assertPreflightMatchesIndex(
 
   // Authoritative dimension check: the table's own schema, whether or not
   // provenance was recorded, plus the recorded dimension when it exists.
-  const indexDim = facts.meta?.vector_dim ?? (facts.vectorCount > 0 ? facts.vectorDim : undefined);
-  if (indexDim !== undefined && indexDim !== actual.vectorDim) {
+  if (facts.vectorDim !== undefined && facts.vectorDim !== actual.vectorDim) {
     throw mismatch(
       requested,
       facts,
-      `Index holds ${indexDim}-dimensional vectors but "${actual.backend}" now produces ${actual.vectorDim}.`,
+      `Index table schema holds ${facts.vectorDim}-dimensional vectors but "${actual.backend}" now produces ${actual.vectorDim}.`,
+    );
+  }
+  if (facts.meta?.vector_dim !== undefined && facts.meta.vector_dim !== actual.vectorDim) {
+    throw mismatch(
+      requested,
+      facts,
+      `Index metadata records ${facts.meta.vector_dim}-dimensional vectors but "${actual.backend}" now produces ${actual.vectorDim}.`,
     );
   }
 

@@ -1,9 +1,12 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
+import path from 'node:path';
 import { sqliteDbPath } from './paths.js';
 import { SCHEMA_VERSION } from '../constants.js';
 import type { ChunkRow } from '../search/types.js';
+import type { MetadataFilters } from '../search/types.js';
 import { ReadOnlyViolationError } from '../errors/codes.js';
+import { escapeLikeLiteral, isoToEpochNs } from './filters.js';
 
 interface QueueRow {
   chunk_id: string;
@@ -27,6 +30,7 @@ interface AstMeta {
   class_name?: string;
   function_name?: string;
   symbol_path?: string;
+  tags?: string[];
 }
 
 function parseAst(json: string | null): AstMeta {
@@ -36,6 +40,13 @@ function parseAst(json: string | null): AstMeta {
   } catch {
     return {};
   }
+}
+
+function queueRowTags(row: QueueRow): string[] {
+  const astTags = parseAst(row.ast_metadata).tags;
+  if (Array.isArray(astTags)) return astTags;
+  const section = /\[TAGS\]\s*([\s\S]*?)(?=\[CODE\]|$)/i.exec(row.enriched_text ?? '')?.[1];
+  return section ? section.split(',').map((tag) => tag.trim()).filter(Boolean) : [];
 }
 
 function queueRowToChunk(r: QueueRow): ChunkRow {
@@ -94,8 +105,12 @@ export interface IndexStatsSnapshot {
  */
 export class SqliteReader {
   private readonly stmts = new Map<string, Database.Statement>();
+  private readonly identity: { dev: number; ino: number };
 
-  private constructor(private readonly db: Database.Database) {}
+  private constructor(private readonly dbPath: string, private readonly db: Database.Database) {
+    const stat = fs.statSync(dbPath);
+    this.identity = { dev: stat.dev, ino: stat.ino };
+  }
 
   private getStmt(key: string, sql: string): Database.Statement {
     let stmt = this.stmts.get(key);
@@ -114,39 +129,117 @@ export class SqliteReader {
   static open(projectPath: string): SqliteReader | null {
     const dbPath = sqliteDbPath(projectPath);
     if (!fs.existsSync(dbPath)) return null;
+    let db: Database.Database | undefined;
     try {
-      const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+      db = new Database(dbPath, { readonly: true, fileMustExist: true });
       db.pragma('query_only = ON');
-      return new SqliteReader(db);
+      return new SqliteReader(dbPath, db);
     } catch {
+      try { db?.close(); } catch { /* Ignore cleanup errors on an already failed open. */ }
       return null;
     }
+  }
+
+  /** True while the pathname still refers to the database file this reader opened. */
+  isCurrent(projectPath?: string): boolean {
+    try {
+      if (projectPath && path.resolve(sqliteDbPath(projectPath)) !== path.resolve(this.dbPath)) return false;
+      const stat = fs.statSync(this.dbPath);
+      return stat.dev === this.identity.dev && stat.ino === this.identity.ino;
+    } catch {
+      return false;
+    }
+  }
+
+  /** SQLite generation counter for commits made by other connections. */
+  revisionToken(): string {
+    const dataVersion = this.db.pragma('data_version', { simple: true }) as number;
+    return `${this.identity.dev}:${this.identity.ino}:${dataVersion}`;
   }
 
   /**
    * SQLite LIKE fallback over chunks_queue.raw_text (Spec 08.2 §5.4 / §5.7).
    * Scores each row by the count of distinct query terms it contains.
    */
-  ftsFallback(projectPath: string, terms: string[], limit: number): SqliteHit[] {
+  ftsFallback(projectPath: string, terms: string[], limit: number, filters?: MetadataFilters): SqliteHit[] {
+    // The queue has no commit hash column. Returning a broad hit would violate
+    // the requested filter, so fail closed when that metadata is unavailable.
+    if (filters?.last_commit_hash) return [];
     const cleanTerms = [...new Set(terms.map((t) => t.toLowerCase()).filter((t) => t.length > 1))];
     if (cleanTerms.length === 0) return [];
 
-    const likeClause = cleanTerms.map(() => '(LOWER(raw_text) LIKE ? OR LOWER(file_path) LIKE ? OR LOWER(ast_metadata) LIKE ?)').join(' OR ');
-    const params: string[] = [];
-    for (const t of cleanTerms) {
-      params.push(`%${t}%`, `%${t}%`, `%${t}%`);
+    // SQLite's built-in LOWER() and LIKE only fold ASCII. For Unicode terms,
+    // fetch the already project/schema/metadata-scoped candidates and perform
+    // case folding in JS before scoring and applying the result limit.
+    const unicodeTerms = cleanTerms.some((term) => /[^\x00-\x7f]/u.test(term));
+    const likeClause = unicodeTerms
+      ? null
+      : cleanTerms.map(() => "(LOWER(q.raw_text) LIKE ? ESCAPE '!' OR LOWER(q.file_path) LIKE ? ESCAPE '!' OR LOWER(q.ast_metadata) LIKE ? ESCAPE '!')").join(' OR ');
+    const params: unknown[] = [];
+    if (!unicodeTerms) {
+      for (const t of cleanTerms) {
+        const pattern = `%${escapeLikeLiteral(t)}%`;
+        params.push(pattern, pattern, pattern);
+      }
     }
 
-    const rows = this.db
+    const predicates = [
+      'q.project_path = ?',
+      'q.schema_version = ?',
+      "COALESCE(q.embedding_status, '') NOT IN ('stale', 'superseded')",
+    ];
+    if (likeClause) predicates.push(`(${likeClause})`);
+    const queryParams: unknown[] = [projectPath, SCHEMA_VERSION, ...params];
+    if (filters?.language) {
+      predicates.push("json_extract(CASE WHEN json_valid(q.ast_metadata) THEN q.ast_metadata ELSE '{}' END, '$.language') = ?");
+      queryParams.push(filters.language);
+    }
+    if (filters?.file_extensions?.length) {
+      predicates.push(`(${filters.file_extensions.map(() => "q.file_path LIKE ? ESCAPE '!'").join(' OR ')})`);
+      for (const ext of filters.file_extensions) {
+        const clean = ext.startsWith('.') ? ext : `.${ext}`;
+        queryParams.push(`%${escapeLikeLiteral(clean)}`);
+      }
+    }
+    if (filters?.path_prefix) {
+      predicates.push("q.file_path LIKE ? ESCAPE '!'");
+      queryParams.push(`${escapeLikeLiteral(filters.path_prefix)}%`);
+    }
+    if (filters?.updated_after) {
+      const ns = isoToEpochNs(filters.updated_after);
+      if (ns !== null) {
+        predicates.push('fp.mtime_ns >= ?');
+        queryParams.push(ns);
+      }
+    }
+    if (filters?.function_name) {
+      predicates.push("json_extract(CASE WHEN json_valid(q.ast_metadata) THEN q.ast_metadata ELSE '{}' END, '$.function_name') = ?");
+      queryParams.push(filters.function_name);
+    }
+    if (filters?.class_name) {
+      predicates.push("json_extract(CASE WHEN json_valid(q.ast_metadata) THEN q.ast_metadata ELSE '{}' END, '$.class_name') = ?");
+      queryParams.push(filters.class_name);
+    }
+    let rows = this.db
       .prepare(
-        `SELECT * FROM chunks_queue
-         WHERE project_path = ? AND schema_version = ? AND (${likeClause})`
+        `SELECT q.*, fp.mtime_ns AS mtime_ns FROM chunks_queue q
+         LEFT JOIN file_fingerprints fp
+           ON fp.project_path = q.project_path AND fp.file_path = q.file_path AND fp.schema_version = q.schema_version
+         WHERE ${predicates.join(' AND ')}`
       )
-      .all(
-        projectPath,
-        SCHEMA_VERSION,
-        ...params
-      ) as QueueRow[];
+      .all(...queryParams) as QueueRow[];
+    if (filters?.tags?.length) {
+      const wanted = new Set(filters.tags);
+      rows = rows.filter((row) => queueRowTags(row).some((tag) => wanted.has(tag)));
+    }
+    if (unicodeTerms) {
+      rows = rows.filter((row) => {
+        const searchable = [row.raw_text, row.file_path, row.ast_metadata]
+          .filter((value): value is string => Boolean(value))
+          .map((value) => value.toLowerCase());
+        return cleanTerms.some((term) => searchable.some((value) => value.includes(term)));
+      });
+    }
 
     const hits = rows.map((r) => {
       const chunk = queueRowToChunk(r);
@@ -154,14 +247,14 @@ export class SqliteReader {
       const path = (chunk.file_path ?? '').toLowerCase();
       const func = (chunk.function_name ?? '').toLowerCase();
       const cls = (chunk.class_name ?? '').toLowerCase();
-      
+
       let score = 0;
       for (const t of cleanTerms) {
         let weight = 0;
         if (hay.includes(t)) weight += 1;
         if (path.includes(t)) weight += 5;
         if (func.includes(t) || cls.includes(t)) weight += 3;
-        
+
         const isExactIdentifier = func === t || cls === t;
         const escapedT = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const isExactPath = path.endsWith(`/${t}`) || path === t || new RegExp(`/${escapedT}\\.[a-z0-9]+$`).test(path);
@@ -181,7 +274,8 @@ export class SqliteReader {
   /** Fetch a single chunk from the queue by id (get_chunk fallback). */
   getChunkById(projectPath: string, chunkId: string): ChunkRow | null {
     const r = this.getStmt('getChunkById',
-        `SELECT * FROM chunks_queue WHERE project_path = ? AND chunk_id = ? AND schema_version = ?`,
+        `SELECT * FROM chunks_queue WHERE project_path = ? AND chunk_id = ? AND schema_version = ?
+         AND COALESCE(embedding_status, '') NOT IN ('stale', 'superseded')`,
       )
       .get(projectPath, chunkId, SCHEMA_VERSION) as QueueRow | undefined;
     return r ? queueRowToChunk(r) : null;
@@ -192,6 +286,7 @@ export class SqliteReader {
     const rows = this.getStmt('chunksForFile',
         `SELECT * FROM chunks_queue
          WHERE project_path = ? AND file_path = ? AND schema_version = ?
+           AND COALESCE(embedding_status, '') NOT IN ('stale', 'superseded')
          ORDER BY start_line ASC`,
       )
       .all(projectPath, filePath, SCHEMA_VERSION) as QueueRow[];
@@ -238,12 +333,13 @@ export class SqliteReader {
       .get(projectPath) as { n: number; last: number | null };
 
     const chunks = this.getStmt('stats_chunks', `
-      SELECT 
+      SELECT
         SUM(CASE WHEN embedding_status = 'pending' THEN 1 ELSE 0 END) as pending,
         SUM(CASE WHEN embedding_status = 'embedded' THEN 1 ELSE 0 END) as embedded
-      FROM chunks_queue 
-      WHERE project_path = ?
-    `).get(projectPath) as { pending: number | null; embedded: number | null } | undefined;
+      FROM chunks_queue
+      WHERE project_path = ? AND schema_version = ?
+        AND COALESCE(embedding_status, '') NOT IN ('stale', 'superseded')
+    `).get(projectPath, SCHEMA_VERSION) as { pending: number | null; embedded: number | null } | undefined;
 
     return {
       vector_count:        statsRow?.vector_count ?? 0,
@@ -264,35 +360,37 @@ export class SqliteReader {
   countChunksWithText(projectPath: string): number {
     const row = this.getStmt('countChunksWithText',
         `SELECT COUNT(*) AS n FROM chunks_queue
-         WHERE project_path = ? AND raw_text IS NOT NULL AND raw_text != ''`,
+         WHERE project_path = ? AND schema_version = ? AND raw_text IS NOT NULL AND raw_text != ''
+           AND COALESCE(embedding_status, '') NOT IN ('stale', 'superseded')`,
       )
-      .get(projectPath) as { n: number };
+      .get(projectPath, SCHEMA_VERSION) as { n: number };
     return row.n;
   }
 
   countAllChunks(projectPath: string): number {
-    const row = this.getStmt('countAllChunks', `SELECT COUNT(*) AS n FROM chunks_queue WHERE project_path = ?`)
-      .get(projectPath) as { n: number };
+    const row = this.getStmt('countAllChunks', `SELECT COUNT(*) AS n FROM chunks_queue
+      WHERE project_path = ? AND schema_version = ? AND COALESCE(embedding_status, '') NOT IN ('stale', 'superseded')`)
+      .get(projectPath, SCHEMA_VERSION) as { n: number };
     return row.n;
   }
 
   distinctSchemaVersions(projectPath: string): string[] {
     const rows = this.getStmt('distinctSchemaVersions',
         `SELECT DISTINCT schema_version FROM chunks_queue
-         WHERE project_path = ? AND schema_version IS NOT NULL`,
+         WHERE project_path = ?`,
       )
-      .all(projectPath) as { schema_version: string }[];
-    return rows.map((r) => r.schema_version);
+      .all(projectPath) as { schema_version: string | null }[];
+    return rows.map((r) => r.schema_version ?? 'null');
   }
 
   getEmbeddedChunkIds(projectPath: string, limit = 500): string[] {
     const rows = this.db
       .prepare(
         `SELECT chunk_id FROM chunks_queue
-         WHERE project_path = ? AND embedding_status = 'embedded'
+         WHERE project_path = ? AND schema_version = ? AND embedding_status = 'embedded'
          LIMIT ?`,
       )
-      .all(projectPath, limit) as { chunk_id: string }[];
+      .all(projectPath, SCHEMA_VERSION, limit) as { chunk_id: string }[];
     return rows.map((r) => r.chunk_id);
   }
 
@@ -310,21 +408,41 @@ export class SqliteReader {
   findCallers(projectPath: string, symbolName: string, depth = 1): any[] {
     const results: any[] = [];
     const visited = new Set<string>();
-    const queue: { name: string; currentDepth: number }[] = [{ name: symbolName, currentDepth: 1 }];
+    const queue: { nodeId: string | null; name: string; currentDepth: number }[] = [];
+
+    try {
+      const roots = this.getStmt('findCallers_roots', `
+        SELECT node_id, symbol_name, symbol_path FROM graph_nodes
+        WHERE project_path = ? AND (symbol_path = ? OR symbol_name = ?)
+      `).all(projectPath, symbolName, symbolName) as { node_id: string; symbol_name: string; symbol_path: string }[];
+      const exactPaths = roots.filter((node) => node.symbol_path === symbolName);
+      const resolved = exactPaths.length ? exactPaths : roots;
+      if (resolved.length) {
+        for (const node of resolved) queue.push({ nodeId: node.node_id, name: node.symbol_path, currentDepth: 1 });
+      } else {
+        // Preserve lookup for edges which explicitly remain unresolved by the indexer.
+        queue.push({ nodeId: null, name: symbolName, currentDepth: 1 });
+      }
+    } catch (err) {
+      console.warn('findCallers failed:', err);
+      return results;
+    }
 
     while (queue.length > 0) {
-      const { name, currentDepth } = queue.shift()!;
-      if (visited.has(name) || currentDepth > depth) continue;
-      visited.add(name);
+      const { nodeId, name, currentDepth } = queue.shift()!;
+      const visitKey = nodeId ?? `unresolved:${name}`;
+      if (visited.has(visitKey) || currentDepth > depth) continue;
+      visited.add(visitKey);
 
       try {
-        const rows = this.getStmt('findCallers',
-            `SELECT ge.*, gn.symbol_name as source_name, gn.symbol_type as source_type, gn.symbol_path as source_path, gn.file_path
-             FROM graph_edges ge
-             JOIN graph_nodes gn ON ge.source_node_id = gn.node_id
-             WHERE ge.project_path = ? AND ge.target_node_name = ?`
-          )
-          .all(projectPath, name) as any[];
+        const targetPredicate = nodeId ? 'ge.target_node_id = ?' : 'ge.target_node_id IS NULL AND ge.target_node_name = ?';
+        const rows = this.getStmt(`findCallers_${nodeId ? 'resolved' : 'unresolved'}`,
+          `SELECT ge.*, gn.node_id AS resolved_source_node_id, gn.symbol_name as source_name,
+                  gn.symbol_type as source_type, gn.symbol_path as source_path, gn.file_path
+           FROM graph_edges ge
+           JOIN graph_nodes gn ON ge.project_path = gn.project_path AND ge.source_node_id = gn.node_id
+           WHERE ge.project_path = ? AND ge.relationship_type = 'calls' AND ${targetPredicate}`
+        ).all(projectPath, nodeId ?? name) as any[];
 
         for (const row of rows) {
           results.push({
@@ -336,7 +454,7 @@ export class SqliteReader {
             depth: currentDepth,
           });
           if (currentDepth < depth) {
-            queue.push({ name: row.source_name, currentDepth: currentDepth + 1 });
+            queue.push({ nodeId: row.resolved_source_node_id, name: row.source_path, currentDepth: currentDepth + 1 });
           }
         }
       } catch (err) {
@@ -353,14 +471,16 @@ export class SqliteReader {
     const visited = new Set<string>();
 
     try {
-      // Look up the node ID for symbolPath first
-      const rootNode = this.getStmt('findCallees_root', `SELECT node_id, symbol_name FROM graph_nodes WHERE project_path = ? AND (symbol_path = ? OR symbol_name = ?)`)
-        .get(projectPath, symbolPath, symbolPath) as { node_id: string; symbol_name: string } | undefined;
-
-      if (!rootNode) return [];
+      // Prefer a qualified path. A short name is safe only when it identifies one node.
+      const exactRoots = this.getStmt('findCallees_root_path', `SELECT node_id, symbol_name, symbol_path FROM graph_nodes WHERE project_path = ? AND symbol_path = ?`)
+        .all(projectPath, symbolPath) as { node_id: string; symbol_name: string; symbol_path: string }[];
+      const namedRoots = exactRoots.length ? exactRoots : this.getStmt('findCallees_root_name', `SELECT node_id, symbol_name, symbol_path FROM graph_nodes WHERE project_path = ? AND symbol_name = ?`)
+        .all(projectPath, symbolPath) as { node_id: string; symbol_name: string; symbol_path: string }[];
+      if (namedRoots.length !== 1) return [];
+      const rootNode = namedRoots[0]!;
 
       const queue: { nodeId: string; name: string; currentDepth: number }[] = [
-        { nodeId: rootNode.node_id, name: rootNode.symbol_name, currentDepth: 1 }
+        { nodeId: rootNode.node_id, name: rootNode.symbol_path, currentDepth: 1 }
       ];
 
       while (queue.length > 0) {
@@ -371,8 +491,8 @@ export class SqliteReader {
         const rows = this.getStmt('findCallees_edges',
             `SELECT ge.*, gn.symbol_path as target_path, gn.symbol_type as target_type, gn.file_path as target_file_path
              FROM graph_edges ge
-             LEFT JOIN graph_nodes gn ON ge.target_node_id = gn.node_id
-             WHERE ge.project_path = ? AND ge.source_node_id = ?`
+             LEFT JOIN graph_nodes gn ON ge.project_path = gn.project_path AND ge.target_node_id = gn.node_id
+             WHERE ge.project_path = ? AND ge.source_node_id = ? AND ge.relationship_type = 'calls'`
           )
           .all(projectPath, nodeId) as any[];
 
@@ -405,7 +525,7 @@ export class SqliteReader {
       let query = `
         SELECT gn.file_path as source_file, ge.target_node_name as imported_module
         FROM graph_edges ge
-        JOIN graph_nodes gn ON ge.source_node_id = gn.node_id
+        JOIN graph_nodes gn ON ge.project_path = gn.project_path AND ge.source_node_id = gn.node_id
         WHERE ge.project_path = ? AND ge.relationship_type = 'imports'
       `;
       const params: any[] = [projectPath];
@@ -426,8 +546,13 @@ export class SqliteReader {
       const visited = new Set<string>();
 
       // Resolve source node(s)
-      const sources = this.getStmt('tracePath_sources', `SELECT node_id, symbol_path FROM graph_nodes WHERE project_path = ? AND (symbol_path = ? OR symbol_name = ?)`)
-        .all(projectPath, sourceSymbol, sourceSymbol) as { node_id: string; symbol_path: string }[];
+      const exactSources = this.getStmt('tracePath_sources_path', `SELECT node_id, symbol_path FROM graph_nodes WHERE project_path = ? AND symbol_path = ?`)
+        .all(projectPath, sourceSymbol) as { node_id: string; symbol_path: string }[];
+      const sources = exactSources.length
+        ? exactSources
+        : this.getStmt('tracePath_sources_name', `SELECT node_id, symbol_path FROM graph_nodes WHERE project_path = ? AND symbol_name = ?`)
+          .all(projectPath, sourceSymbol) as { node_id: string; symbol_path: string }[];
+      if (sources.length !== 1) return [];
 
       for (const src of sources) {
         queue.push({ current: src.node_id, path: [{ symbol: src.symbol_path, type: 'start' }] });
@@ -439,9 +564,9 @@ export class SqliteReader {
         visited.add(current);
 
         // Get current symbol name/path
-        const nodeInfo = this.getStmt('tracePath_nodeInfo', `SELECT symbol_path, symbol_name FROM graph_nodes WHERE node_id = ?`)
-          .get(current) as { symbol_path: string; symbol_name: string } | undefined;
-        
+        const nodeInfo = this.getStmt('tracePath_nodeInfo', `SELECT symbol_path, symbol_name FROM graph_nodes WHERE project_path = ? AND node_id = ?`)
+          .get(projectPath, current) as { symbol_path: string; symbol_name: string } | undefined;
+
         if (!nodeInfo) continue;
 
         if (nodeInfo.symbol_path === targetSymbol || nodeInfo.symbol_name === targetSymbol) {
@@ -451,7 +576,7 @@ export class SqliteReader {
         const outgoing = this.getStmt('tracePath_outgoing',
             `SELECT ge.target_node_id, ge.target_node_name, gn.symbol_path
              FROM graph_edges ge
-             LEFT JOIN graph_nodes gn ON ge.target_node_id = gn.node_id
+             LEFT JOIN graph_nodes gn ON ge.project_path = gn.project_path AND ge.target_node_id = gn.node_id
              WHERE ge.project_path = ? AND ge.source_node_id = ? AND ge.relationship_type = 'calls'`
           )
           .all(projectPath, current) as any[];
@@ -460,11 +585,11 @@ export class SqliteReader {
           const nextNode = edge.target_node_id;
           const nextName = edge.symbol_path || edge.target_node_name;
           const newPath = [...currentPath, { symbol: nextName, edge_target_id: nextNode }];
-          
+
           if (nextName === targetSymbol) {
             return newPath;
           }
-          
+
           if (nextNode) {
             queue.push({ current: nextNode, path: newPath });
           }

@@ -4,6 +4,7 @@ dist/
 build/
 out/
 .cache/
+*.tsbuildinfo
 pnpm-debug.log*
 
 # --- Environment & Secrets ---
@@ -15,6 +16,7 @@ pnpm-lock.yaml
 .mcp-vector-search/
 .mcp.json
 models/
+.antigravitycli/
 
 # --- Local Operational Context (Internal) ---
 # These are local files for AI context and standalone testing

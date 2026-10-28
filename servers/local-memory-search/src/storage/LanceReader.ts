@@ -5,6 +5,7 @@ import { CHUNKS_TABLE } from '../constants.js';
 import type { ChunkRow } from '../search/types.js';
 import { ReadOnlyViolationError } from '../errors/codes.js';
 import { withReadLockRetry } from '../errors/retry.js';
+import { sqlLiteral } from './filters.js';
 
 /** Columns returned for search results (excludes the heavy `vector` column). */
 const PROJECTION_COLUMNS = [
@@ -63,6 +64,27 @@ function toTags(v: unknown): string[] | null {
   return null;
 }
 
+function beforeTargetPredicate(target: ChunkRow): string {
+  const id = sqlLiteral(target.chunk_id);
+  const sameStartBefore = target.end_line === null
+    ? `(end_line IS NULL AND chunk_id < ${id})`
+    : `(end_line IS NULL OR end_line < ${target.end_line} OR (end_line = ${target.end_line} AND chunk_id < ${id}))`;
+  if (target.start_line === null) return `(start_line IS NULL AND ${sameStartBefore})`;
+  return `(start_line IS NULL OR start_line < ${target.start_line} OR ` +
+    `(start_line = ${target.start_line} AND ${sameStartBefore}))`;
+}
+
+function afterTargetPredicate(target: ChunkRow): string {
+  const id = sqlLiteral(target.chunk_id);
+  const sameStartAfter = target.end_line === null
+    ? `(end_line IS NOT NULL OR (end_line IS NULL AND chunk_id > ${id}))`
+    : `(end_line > ${target.end_line} OR (end_line = ${target.end_line} AND chunk_id > ${id}))`;
+  if (target.start_line === null) return `(start_line IS NOT NULL OR ` +
+    `(start_line IS NULL AND ${sameStartAfter}))`;
+  return `(start_line > ${target.start_line} OR ` +
+    `(start_line = ${target.start_line} AND ${sameStartAfter}))`;
+}
+
 /** Normalize a raw LanceDB row (Arrow-backed) into a plain ChunkRow. */
 export function normalizeRow(raw: Record<string, unknown>): ChunkRow {
   return {
@@ -111,6 +133,8 @@ export class LanceReader {
   private constructor(
     private readonly conn: lancedb.Connection,
     private readonly table: lancedb.Table,
+    private readonly directory: string,
+    private readonly directoryIdentity: string,
   ) {}
 
   /** Returns true if the LanceDB directory exists on disk. */
@@ -130,9 +154,21 @@ export class LanceReader {
       const names = await conn.tableNames();
       if (!names.includes(CHUNKS_TABLE)) return null;
       const table = guardReadOnly(await conn.openTable(CHUNKS_TABLE));
-      return new LanceReader(conn, table);
+      const stat = fs.statSync(dir, { bigint: true });
+      return new LanceReader(conn, table, dir, `${stat.dev}:${stat.ino}`);
     } catch {
       return null;
+    }
+  }
+
+  /** True while project resolution and the on-disk directory match this handle. */
+  isCurrent(projectPath?: string): boolean {
+    try {
+      if (projectPath !== undefined && lanceDbDir(projectPath) !== this.directory) return false;
+      const stat = fs.statSync(this.directory, { bigint: true });
+      return `${stat.dev}:${stat.ino}` === this.directoryIdentity;
+    } catch {
+      return false;
     }
   }
 
@@ -143,6 +179,12 @@ export class LanceReader {
    */
   async refresh(): Promise<void> {
     await withReadLockRetry(() => this.table.checkoutLatest());
+  }
+
+  /** Current manifest version, useful for invalidating generation-scoped caches. */
+  async revision(): Promise<string> {
+    const version = await withReadLockRetry(() => this.table.version());
+    return `${this.directoryIdentity}:${version}`;
   }
 
   /** Count rows matching the predicate (used for empty-index detection). */
@@ -244,31 +286,41 @@ export class LanceReader {
   }
 
   /**
-   * Neighbor window lookup (Spec 08.2 §4.3). Returns all chunks in the file
-   * whose start_line falls within the widened window, ordered by start_line.
+   * Return the nearest chunks around a target in deterministic source order.
+   * Tuple predicates include chunks that share line ranges, then ordered limits
+   * keep work bounded even when a file contains many chunks on one line.
    */
   async neighborWindow(
     where: string,
     filePath: string,
-    lineLow: number,
-    lineHigh: number,
+    target: ChunkRow,
+    before: number,
+    after: number,
+  ): Promise<ChunkRow[]> {
+    const fileWhere = `${where} AND file_path = ${sqlLiteral(filePath)}`;
+    const ordering = [
+      { columnName: 'start_line', ascending: true, nullsFirst: true },
+      { columnName: 'end_line', ascending: true, nullsFirst: true },
+      { columnName: 'chunk_id', ascending: true },
+    ];
+    const [previous, following] = await Promise.all([
+      this.orderedChunks(`${fileWhere} AND ${beforeTargetPredicate(target)}`, ordering.map((x) => ({ ...x, ascending: false, nullsFirst: false })), before),
+      this.orderedChunks(`${fileWhere} AND ${afterTargetPredicate(target)}`, ordering, after),
+    ]);
+    previous.reverse();
+    return [...previous, target, ...following];
+  }
+
+  private async orderedChunks(
+    where: string,
+    ordering: { columnName: string; ascending: boolean; nullsFirst?: boolean }[],
     limit: number,
   ): Promise<ChunkRow[]> {
-    const safePath = filePath.replace(/'/g, "''");
+    if (limit <= 0) return [];
     const rows = (await withReadLockRetry(() =>
-      this.table
-        .query()
-        .where(
-          `${where} AND file_path = '${safePath}' ` +
-            `AND start_line >= ${lineLow} AND start_line <= ${lineHigh}`,
-        )
-        .select([...PROJECTION_COLUMNS])
-        .limit(limit)
-        .toArray(),
+      this.table.query().where(where).select([...PROJECTION_COLUMNS]).orderBy(ordering).limit(limit).toArray(),
     )) as Record<string, unknown>[];
-    return rows
-      .map(normalizeRow)
-      .sort((a, b) => (a.start_line ?? 0) - (b.start_line ?? 0));
+    return rows.map(normalizeRow);
   }
 
   /**

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 import { mkdir, readFile, writeFile, rm, cp, readdir } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { join, resolve } from 'node:path';
+import { build } from 'esbuild';
 
 const ROOT = process.cwd();
 const SERVERS_DIR = resolve(ROOT, 'servers');
@@ -10,17 +10,6 @@ const OUT_ROOT = resolve(ROOT, 'standalone');
 
 const args = process.argv.slice(2);
 const requestedIds = args.filter((a) => !a.startsWith('--'));
-
-function runOrThrow(cmd, cmdArgs, cwd = ROOT) {
-  const res = spawnSync(cmd, cmdArgs, {
-    cwd,
-    stdio: 'inherit',
-    env: process.env,
-  });
-  if (res.status !== 0) {
-    throw new Error(`Command failed: ${cmd} ${cmdArgs.join(' ')}`);
-  }
-}
 
 async function listServerDirs() {
   const entries = await readdir(SERVERS_DIR, { withFileTypes: true });
@@ -37,6 +26,8 @@ function pickExternalDeps(serverId, deps) {
   if (deps['@huggingface/transformers']) external.push('@huggingface/transformers');
   if (deps['better-sqlite3']) external.push('better-sqlite3');
   if (deps['typescript']) external.push('typescript');
+  if (deps['pdf-parse']) external.push('pdf-parse');
+  if (deps.mammoth) external.push('mammoth');
   if (serverId === 'web-observe-capture') {
     external.push('playwright');
     external.push('playwright-core');
@@ -104,27 +95,21 @@ async function exportServer(serverDir) {
 
   const deps = srcPkg.dependencies ?? {};
   const externalDeps = pickExternalDeps(serverId, deps);
-  const esbuildBin = resolve(ROOT, 'node_modules', '.bin', 'esbuild');
-  const esbuildArgs = [
-    entry,
-    '--bundle',
-    '--platform=node',
-    '--format=esm',
-    '--target=node20',
-    `--outfile=${join(outDist, entryFile)}`,
-  ];
-
-  esbuildArgs.push(`--alias:@agent-forge/mcp-core=${resolve(ROOT, 'packages', 'mcp-core', 'src', 'index.ts')}`);
-  esbuildArgs.push(`--alias:@agent-forge/drupal-api-client=${resolve(ROOT, 'packages', 'drupal-api-client', 'src', 'index.ts')}`);
-  esbuildArgs.push(`--alias:@agent-forge/filesystem-index=${resolve(ROOT, 'packages', 'filesystem-index', 'src', 'index.ts')}`);
-  esbuildArgs.push(`--alias:@agent-forge/browser-observer=${resolve(ROOT, 'packages', 'browser-observer', 'src', 'index.ts')}`);
-
-  for (const dep of externalDeps) {
-    esbuildArgs.push(`--external:${dep}`);
-    esbuildArgs.push(`--external:${dep}/*`);
-  }
-
-  runOrThrow(esbuildBin, esbuildArgs);
+  await build({
+    entryPoints: [entry],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node20',
+    outfile: join(outDist, entryFile),
+    alias: {
+      '@agent-forge/mcp-core': resolve(ROOT, 'packages', 'mcp-core', 'src', 'index.ts'),
+      '@agent-forge/drupal-api-client': resolve(ROOT, 'packages', 'drupal-api-client', 'src', 'index.ts'),
+      '@agent-forge/filesystem-index': resolve(ROOT, 'packages', 'filesystem-index', 'src', 'index.ts'),
+      '@agent-forge/browser-observer': resolve(ROOT, 'packages', 'browser-observer', 'src', 'index.ts'),
+    },
+    external: externalDeps.flatMap((dep) => [dep, `${dep}/*`]),
+  });
 
   if ((await readFile(readmePath, 'utf8')).length > 0) {
     await cp(readmePath, join(outDir, 'README.md'));
@@ -156,8 +141,8 @@ async function exportServer(serverDir) {
   const cursorSnippet = {
     mcpServers: {
       [serverId]: {
-        command: 'node',
-        args: [join(outDir, 'dist', entryFile)],
+        command: 'npx',
+        args: ['-y', `${standalonePkg.name}@${standalonePkg.version}`],
       },
     },
   };

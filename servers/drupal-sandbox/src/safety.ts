@@ -3,14 +3,22 @@ import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { SandboxConfig, SandboxTarget } from './config.js';
 
-export async function resolveProjectRoot(input: string): Promise<string> {
-  if (!input || !isAbsolute(input)) {
-    throw new Error('project_root must be an absolute path.');
+export async function resolveProjectRoot(input?: string): Promise<string> {
+  const envRoot = process.env.PROJECT_ROOT;
+  const target = input || envRoot;
+  if (!target || !isAbsolute(target)) {
+    throw new Error('project_root must be an absolute path or defined in PROJECT_ROOT environment variable.');
   }
-  const canonical = await realpath(input);
+  const canonical = await realpath(target);
   const info = await stat(canonical);
   if (!info.isDirectory()) {
     throw new Error('project_root must resolve to a directory.');
+  }
+  if (envRoot) {
+    const envCanonical = await realpath(envRoot);
+    if (canonical !== envCanonical) {
+      throw new Error(`project_root '${canonical}' does not match process PROJECT_ROOT '${envCanonical}'.`);
+    }
   }
   return canonical;
 }

@@ -9,6 +9,7 @@ import { RESULT_CACHE_TTL_MS, RESULT_CACHE_MAX_ENTRIES, SCHEMA_VERSION } from '.
 interface CacheEntry<T> {
   value: T;
   expiresAt: number;
+  projectPath?: string;
 }
 
 export class ResultCache<T> {
@@ -44,9 +45,9 @@ export class ResultCache<T> {
     return entry.value;
   }
 
-  set(key: string, value: T, now = Date.now()): void {
+  set(key: string, value: T, now = Date.now(), projectPath?: string): void {
     if (this.map.has(key)) this.map.delete(key);
-    this.map.set(key, { value, expiresAt: now + this.ttlMs });
+    this.map.set(key, { value, expiresAt: now + this.ttlMs, projectPath });
     while (this.map.size > this.maxEntries) {
       const oldest = this.map.keys().next().value;
       if (oldest === undefined) break;
@@ -56,6 +57,12 @@ export class ResultCache<T> {
 
   clear(): void {
     this.map.clear();
+  }
+
+  clearProject(projectPath: string): void {
+    for (const [key, entry] of this.map) {
+      if (entry.projectPath === projectPath) this.map.delete(key);
+    }
   }
 
   get size(): number {

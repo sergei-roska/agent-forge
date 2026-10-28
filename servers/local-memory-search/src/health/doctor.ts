@@ -3,6 +3,7 @@ import type { LanceReader } from '../storage/LanceReader.js';
 import type { SqliteReader } from '../storage/SqliteReader.js';
 import { buildWherePredicate } from '../storage/filters.js';
 import { SCHEMA_VERSION } from '../constants.js';
+import { describeRequirement, resolveEmbedRequirement } from '../embedding/requirement.js';
 import { IVF_REBUILD_THRESHOLD } from './constants.js';
 
 export type DoctorCheckStatus = 'healthy' | 'warning' | 'error' | 'fixed';
@@ -27,6 +28,10 @@ export interface DoctorContext {
   projectPath: string;
   lance: LanceReader | null;
   sqlite: SqliteReader | null;
+  lanceExists?: boolean;
+  sqliteExists?: boolean;
+  lanceOpenError?: string;
+  sqliteOpenError?: string;
 }
 
 const VECTOR_CONSISTENCY_SAMPLE = 500;
@@ -37,11 +42,17 @@ export async function doctorIndex(ctx: DoctorContext): Promise<DoctorResult> {
   const suggested: string[] = [];
 
   checks.push(checkIndexReachable(ctx));
+  if (ctx.lance || ctx.sqlite) {
+    checks.push(await safeCheck('search_readiness', () => checkSearchReadiness(ctx)));
+  }
   if (ctx.lance) {
     checks.push(...await runLanceChecks(ctx));
   }
   if (ctx.sqlite) {
     checks.push(...runSqliteChecks(ctx));
+  }
+  if (ctx.lance && ctx.sqlite) {
+    checks.push(await safeCheck('embedding_compatibility', () => checkEmbeddingCompatibility(ctx)));
   }
   if (ctx.lance && ctx.sqlite) {
     checks.push(...await runCrossChecks(ctx));
@@ -68,18 +79,45 @@ function checkIndexReachable(ctx: DoctorContext): DoctorCheck {
     return { name: 'index_reachable', status: 'healthy', message: 'LanceDB and SQLite state are accessible' };
   }
   if (!lanceOk && !sqliteOk) {
+    const details: Record<string, unknown> = {
+      lancedb: false,
+      sqlite: false,
+      lancedb_exists: ctx.lanceExists ?? false,
+      sqlite_exists: ctx.sqliteExists ?? false,
+    };
+    if (ctx.lanceOpenError) details['lancedb_error'] = ctx.lanceOpenError;
+    if (ctx.sqliteOpenError) details['sqlite_error'] = ctx.sqliteOpenError;
+    const failures = [
+      ctx.lanceOpenError ? `LanceDB could not be opened: ${ctx.lanceOpenError}` : null,
+      ctx.sqliteOpenError ? `SQLite could not be opened: ${ctx.sqliteOpenError}` : null,
+    ].filter(Boolean);
     return {
       name: 'index_reachable',
       status: 'error',
-      message: 'No index found for this project',
-      details: { lancedb: false, sqlite: false },
+      message: failures.length
+        ? failures.join('; ')
+        : 'No index found for this project',
+      details,
     };
   }
+  const openErrors = [
+    ctx.lanceOpenError ? `LanceDB could not be opened: ${ctx.lanceOpenError}` : null,
+    ctx.sqliteOpenError ? `SQLite could not be opened: ${ctx.sqliteOpenError}` : null,
+  ].filter(Boolean);
   return {
     name: 'index_reachable',
     status: 'warning',
-    message: lanceOk ? 'SQLite state missing — some checks skipped' : 'LanceDB missing — vector search unavailable',
-    details: { lancedb: lanceOk, sqlite: sqliteOk },
+    message: [...openErrors, lanceOk
+      ? 'SQLite state missing — some checks skipped'
+      : 'LanceDB missing — vector search unavailable'].join('; '),
+    details: {
+      lancedb: lanceOk,
+      sqlite: sqliteOk,
+      lancedb_exists: ctx.lanceExists ?? lanceOk,
+      sqlite_exists: ctx.sqliteExists ?? sqliteOk,
+      ...(ctx.lanceOpenError ? { lancedb_error: ctx.lanceOpenError } : {}),
+      ...(ctx.sqliteOpenError ? { sqlite_error: ctx.sqliteOpenError } : {}),
+    },
   };
 }
 
@@ -87,41 +125,126 @@ async function runLanceChecks(ctx: DoctorContext): Promise<DoctorCheck[]> {
   const lance = ctx.lance!;
   const checks: DoctorCheck[] = [];
 
-  checks.push(await checkSchemaVersion(lance, ctx));
-  checks.push(await checkMissingSchemaVersion(lance, ctx));
-  checks.push(await checkFtsIndex(lance, ctx));
-  checks.push(await checkStaleChunks(lance, ctx));
+  checks.push(await safeCheck('schema_version', () => checkSchemaVersion(lance, ctx)));
+  checks.push(await safeCheck('missing_schema_version', () => checkMissingSchemaVersion(lance, ctx)));
+  checks.push(await safeCheck('fts_index', () => checkFtsIndex(lance, ctx)));
+  checks.push(await safeCheck('stale_chunks', () => checkStaleChunks(lance, ctx)));
 
   return checks;
 }
 
 function runSqliteChecks(ctx: DoctorContext): DoctorCheck[] {
   const sqlite = ctx.sqlite!;
-  const versions = sqlite.distinctSchemaVersions(ctx.projectPath);
-  const bad = versions.filter((v) => v !== SCHEMA_VERSION && v !== '' && v !== 'null');
+  try {
+    const versions = sqlite.distinctSchemaVersions(ctx.projectPath);
+    const bad = versions.filter((v) => v !== SCHEMA_VERSION);
 
-  if (bad.length === 0) {
+    if (bad.length === 0) {
+      return [{
+        name: 'sqlite_schema_version',
+        status: 'healthy',
+        message: `SQLite chunks use schema_version=${SCHEMA_VERSION}`,
+      }];
+    }
+
     return [{
       name: 'sqlite_schema_version',
-      status: 'healthy',
-      message: `SQLite chunks use schema_version=${SCHEMA_VERSION}`,
+      status: 'error',
+      message: `SQLite schema version mismatch: found [${bad.join(', ')}], expected ${SCHEMA_VERSION}`,
+      details: { sqlite_versions: versions, expected: SCHEMA_VERSION },
     }];
+  } catch (error) {
+    return [failedCheck('sqlite_schema_version', error)];
   }
-
-  return [{
-    name: 'sqlite_schema_version',
-    status: 'error',
-    message: `SQLite schema version mismatch: found [${bad.join(', ')}], expected ${SCHEMA_VERSION}`,
-    details: { sqlite_versions: versions, expected: SCHEMA_VERSION },
-  }];
 }
 
 async function runCrossChecks(ctx: DoctorContext): Promise<DoctorCheck[]> {
   const checks: DoctorCheck[] = [];
-  checks.push(await checkChunkCount(ctx));
-  checks.push(await checkVectorConsistency(ctx));
-  checks.push(checkIvfFreshness(ctx));
+  checks.push(await safeCheck('chunk_count', () => checkChunkCount(ctx)));
+  checks.push(await safeCheck('vector_consistency', () => checkVectorConsistency(ctx)));
+  checks.push(safeCheckSync('ivf_freshness', () => checkIvfFreshness(ctx)));
   return checks;
+}
+
+async function checkSearchReadiness(ctx: DoctorContext): Promise<DoctorCheck> {
+  const compatibleVectors = ctx.lance
+    ? await ctx.lance.count(buildWherePredicate(ctx.projectPath))
+    : 0;
+  const stats = ctx.sqlite?.stats(ctx.projectPath);
+  const keywordChunks = ctx.sqlite?.countChunksWithText(ctx.projectPath) ?? 0;
+  const pending = stats?.pending_chunks ?? 0;
+  const embedded = stats?.embedded_chunks ?? 0;
+
+  if (compatibleVectors > 0 && keywordChunks > 0) {
+    return {
+      name: 'search_readiness',
+      status: pending > 0 ? 'warning' : 'healthy',
+      message: pending > 0
+        ? `Semantic and keyword retrieval are available; ${pending} chunk(s) are still pending embedding`
+        : 'Semantic and keyword retrieval are available',
+      details: { compatible_vectors: compatibleVectors, keyword_chunks: keywordChunks, pending_chunks: pending },
+    };
+  }
+  if (compatibleVectors > 0) {
+    return {
+      name: 'search_readiness', status: 'warning',
+      message: 'Semantic retrieval is available; keyword retrieval has no searchable text chunks',
+      details: { compatible_vectors: compatibleVectors, keyword_chunks: keywordChunks },
+    };
+  }
+  if (keywordChunks > 0) {
+    return {
+      name: 'search_readiness', status: 'warning',
+      message: pending > 0 && embedded === 0
+        ? `Discovery-only index: ${pending} chunk(s) are pending embedding; keyword retrieval is available`
+        : 'Keyword retrieval is available; no schema-compatible vectors are available',
+      details: { compatible_vectors: 0, keyword_chunks: keywordChunks, pending_chunks: pending },
+    };
+  }
+
+  return {
+    name: 'search_readiness',
+    status: 'warning',
+    message: 'Index is readable but has no currently searchable chunks',
+    details: { compatible_vectors: compatibleVectors, keyword_chunks: keywordChunks, pending_chunks: pending },
+  };
+}
+
+async function checkEmbeddingCompatibility(ctx: DoctorContext): Promise<DoctorCheck> {
+  const stats = ctx.sqlite!.stats(ctx.projectPath);
+  const compatibleVectors = await ctx.lance!.count(buildWherePredicate(ctx.projectPath));
+  if (stats.vector_count === 0 && compatibleVectors === 0) {
+    return { name: 'embedding_compatibility', status: 'healthy', message: 'No vectors require an embedding model yet' };
+  }
+
+  const vectorDim = await ctx.lance!.vectorDim();
+  const provenance = ctx.sqlite!.indexProvenance(ctx.projectPath);
+  if (vectorDim !== undefined && provenance && provenance.vector_dim !== vectorDim) {
+    return {
+      name: 'embedding_compatibility',
+      status: 'error',
+      message: `Embedding provenance dimension ${provenance.vector_dim} does not match LanceDB vector dimension ${vectorDim}`,
+      details: { provenance_dimension: provenance.vector_dim, lance_dimension: vectorDim },
+    };
+  }
+
+  const requirement = resolveEmbedRequirement(provenance, vectorDim);
+  if (!requirement) {
+    return {
+      name: 'embedding_compatibility',
+      status: 'error',
+      message: 'Cannot determine the embedding model required by this index; semantic retrieval is unavailable',
+      details: { provenance, lance_dimension: vectorDim ?? null },
+    };
+  }
+  return {
+    name: 'embedding_compatibility',
+    status: requirement.source === 'inferred_from_dimension' ? 'warning' : 'healthy',
+    message: requirement.source === 'inferred_from_dimension'
+      ? `Embedding model inferred from vector dimension: ${describeRequirement(requirement)}`
+      : `Index embedding model is ${describeRequirement(requirement)}`,
+    details: { ...requirement },
+  };
 }
 
 async function checkSchemaVersion(lance: LanceReader, ctx: DoctorContext): Promise<DoctorCheck> {
@@ -143,7 +266,7 @@ async function checkChunkCount(ctx: DoctorContext): Promise<DoctorCheck> {
   const sqlite = ctx.sqlite!;
   const where = buildWherePredicate(ctx.projectPath);
 
-  const lanceCount = await lance.count(where).catch(() => 0);
+  const lanceCount = await lance.count(where);
   const sqliteCount = sqlite.countAllChunks(ctx.projectPath);
   const diff = Math.abs(lanceCount - sqliteCount);
   const threshold = Math.max(10, Math.floor(Math.max(lanceCount, sqliteCount) * 0.05));
@@ -292,6 +415,11 @@ function suggestedActionFor(issue: DoctorCheck): string[] {
   switch (issue.name) {
     case 'index_reachable':
       return ['Run start_indexing (Indexer service) to build the index.'];
+    case 'lancedb_probe':
+    case 'sqlite_probe':
+      return ['Check the index files for corruption or schema incompatibility; rebuild with start_indexing if needed.'];
+    case 'embedding_compatibility':
+      return ['Verify the index embedding provenance and vector dimension; rebuild with the intended embedding model if they disagree.'];
     case 'schema_version':
     case 'missing_schema_version':
     case 'sqlite_schema_version':
@@ -308,6 +436,32 @@ function suggestedActionFor(issue: DoctorCheck): string[] {
     default:
       return [issue.message];
   }
+}
+
+async function safeCheck(name: string, check: () => Promise<DoctorCheck>): Promise<DoctorCheck> {
+  try {
+    return await check();
+  } catch (error) {
+    return failedCheck(name, error);
+  }
+}
+
+function safeCheckSync(name: string, check: () => DoctorCheck): DoctorCheck {
+  try {
+    return check();
+  } catch (error) {
+    return failedCheck(name, error);
+  }
+}
+
+function failedCheck(name: string, error: unknown): DoctorCheck {
+  const message = error instanceof Error ? error.message : String(error);
+  return {
+    name,
+    status: 'error',
+    message: `${name} probe failed: ${message}`,
+    details: { error: message },
+  };
 }
 
 /** Subset summary for health_check(verbose=true). */

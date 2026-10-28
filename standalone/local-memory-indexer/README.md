@@ -17,13 +17,16 @@ process restarts via a SQLite checkpoint queue.
 - **Per-project isolation** - each `project_path` gets its own LanceDB +
   SQLite data directory under a shared data root. No cross-project federation.
 - **Incremental by default** - content fingerprints skip unchanged files unless
-  `force=true`.
-- **AST-aware chunking** - Tree-sitter for code; semantic chunking for docs
-  (Markdown, PDF, DOCX).
-- **Concurrency lock** - only one active run per project; duplicate
-  `start_indexing` calls return the existing `run_id`.
-- **Graceful pause** - `pause_indexing` finishes the current embedding batch,
-  checkpoints state, and allows resumption via `start_indexing`.
+  `force=true`. Unfinished parsing and embedding remain retryable; successfully
+  replaced, deleted, or excluded content is removed from searchable storage.
+- **Code-aware chunking** - language boundary heuristics for code and semantic
+  chunking for docs (Markdown, PDF, DOCX), preserving oversized continuations.
+- **Renewable project lease** - only one writer per project across processes,
+  including preflight, repair, and deletion. Duplicate `start_indexing` calls
+  return the existing owner; lease loss stops further writes.
+- **Graceful pause** - `pause_indexing` finishes the current discovery phase or
+  embedding batch, checkpoints state, and allows `resume_indexing` to restore
+  the original settings.
 
 ## 🛡️ Security
 
@@ -37,8 +40,8 @@ projects you trust and only with absolute paths you control.
 |---|---|
 | `start_indexing` | Start a discovery and/or embedding run for a project. Returns `run_id` immediately. |
 | `get_indexing_status` | Poll progress, ETA, chunk counts, and warnings for a run. |
-| `pause_indexing` | Gracefully pause Phase 2 embedding; checkpoint in SQLite. |
-| `resume_indexing` | Resume paused Phase 2 embedding from a SQLite checkpoint. |
+| `pause_indexing` | Pause at a discovery or embedding boundary; checkpoint in SQLite. |
+| `resume_indexing` | Resume a paused run with its saved phase and settings. |
 | `doctor_index` | Diagnose SQLite/LanceDB/FTS/fingerprint consistency and optionally repair safe issues. |
 | `delete_project_index` | Delete all index data (SQLite + LanceDB) for a project. |
 
@@ -101,7 +104,11 @@ Provide at least one of `run_id` or `project_path`.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `project_path` | string | *(required)* | Absolute project root path. |
-| `auto_fix` | boolean | `false` | Auto-repair safe issues: schema drift, stale chunks, FTS, queue errors. |
+| `auto_fix` | boolean | `false` | Repair supported schema placeholders, stale chunks, FTS, and queue errors under the project lease; recheck remaining issues. |
+
+Diagnostics do not create an empty LanceDB table. Unsupported schema versions
+remain reported until re-indexing. Repair and deletion reject a project with an
+active writer using `CONCURRENT_INDEXING_REJECTED`.
 
 ### `delete_project_index`
 
@@ -156,10 +163,26 @@ start_indexing(project_path: "/abs/path/to/project")
 Indexed data layout per project:
 
 ```
-$LOCAL_VECTOR_SEARCH_DATA_ROOT/<project-slug>/
-  state.db      # SQLite: runs, queue, fingerprints, stats
-  lancedb/      # LanceDB vector + FTS tables
+$LOCAL_VECTOR_SEARCH_DATA_ROOT/
+  .indexer-leases.sqlite  # Shared renewable writer leases
+  <readable-prefix>-<sha256-of-canonical-project-path>/
+    state.db    # SQLite: runs, queue, fingerprints, stats
+    lancedb/    # LanceDB vector + FTS tables
 ```
+
+Both servers use the same directory and logical project identity rules. A legacy
+slug directory is reused only when SQLite proves that it belongs to one project
+namespace. Its exact stored path, including a trailing slash, remains the query
+identity. Ambiguous ownership is rejected; storage is not migrated implicitly.
+
+An embedding run with unresolved chunk errors ends as `interrupted`, rather than
+`completed`. A subsequent `start_indexing` retries those errors. Paused runs use
+`resume_indexing`.
+
+To recover content lost by older chunkers or document extraction, restart the
+servers and run authorized indexing with `force=true`; unchanged fingerprints
+otherwise retain the old chunks. Same-line continuation IDs now include a
+sortable fragment ordinal. Treat all chunk IDs as opaque strings.
 
 ### Via npm (Recommended)
 

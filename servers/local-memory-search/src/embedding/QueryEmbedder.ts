@@ -20,6 +20,14 @@ export interface EmbedResult {
   model: string;
 }
 
+export interface EmbedProbeResult {
+  available: boolean;
+  backend?: EmbedderBackend;
+  model?: string;
+  vector_dim?: number;
+  error?: string;
+}
+
 export class QueryEmbedder {
   constructor(private readonly cfg = getConfig()) {}
 
@@ -53,10 +61,10 @@ export class QueryEmbedder {
       );
     }
 
-    if (!vector || vector.length === 0) {
+    if (!vector) {
       throw new SearchError(
         ErrorCode.EMBEDDING_BACKEND_UNAVAILABLE,
-        `Backend "${backend}" (model "${model}") returned an empty query vector.`,
+        `Backend "${backend}" (model "${model}") returned a malformed or empty query vector.`,
         { backend, model },
       );
     }
@@ -91,9 +99,9 @@ export class QueryEmbedder {
       signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new Error(`OpenRouter embed failed HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const json = (await res.json()) as { data?: { embedding: number[]; index: number }[] };
-    const vec = json.data?.[0]?.embedding;
-    return Array.isArray(vec) && vec.length > 0 ? vec : null;
+    const json = (await res.json()) as { data?: { embedding?: unknown; index?: number }[] };
+    if (!Array.isArray(json.data) || json.data.length !== 1) return null;
+    return parseVector(json.data[0]?.embedding);
   }
 
   private async embedViaOllama(query: string, model: string): Promise<number[] | null> {
@@ -107,18 +115,35 @@ export class QueryEmbedder {
       signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new Error(`Ollama embed failed HTTP ${res.status}`);
-    const json = (await res.json()) as { embeddings?: number[][] };
-    const vec = json.embeddings?.[0];
-    return Array.isArray(vec) && vec.length > 0 ? vec : null;
+    const json = (await res.json()) as { embeddings?: unknown[] };
+    if (!Array.isArray(json.embeddings) || json.embeddings.length !== 1) return null;
+    return parseVector(json.embeddings[0]);
   }
 
-  async probe(): Promise<{ available: boolean; backend?: EmbedderBackend }> {
+  async probe(requirement?: EmbedRequirement): Promise<EmbedProbeResult> {
+    const backend = requirement?.backend ?? DEFAULT_BACKEND;
+    const model = requirement?.model ?? DEFAULT_OPENROUTER_EMBED_MODEL;
     try {
-      const vec = await this.embedViaOpenRouter('health probe', DEFAULT_OPENROUTER_EMBED_MODEL);
-      if (vec) return { available: true, backend: 'openrouter' };
-    } catch {
-      // Reported as unavailable below.
+      const result = await this.embed('health probe', requirement);
+      return {
+        available: true,
+        backend: result.backend,
+        model: result.model,
+        vector_dim: result.vector.length,
+      };
+    } catch (error) {
+      return {
+        available: false,
+        backend,
+        model,
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
-    return { available: false };
   }
+}
+
+function parseVector(value: unknown): number[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  if (!value.every((entry) => typeof entry === 'number' && Number.isFinite(entry))) return null;
+  return value as number[];
 }

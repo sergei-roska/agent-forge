@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const startIndexingInputShape = {
   project_path: z.string().describe('Absolute project root path.'),
   phases: z
-    .array(z.enum(['discovery', 'embedding']))
+    .array(z.enum(['discovery', 'embedding'])).min(1)
     .default(['discovery', 'embedding'])
     .describe('Run discovery (scan/chunk), embedding (vectors), or both. Omit embedding for discovery-only.'),
   force: z
@@ -20,12 +20,12 @@ export const startIndexingInputShape = {
     .describe('Extra globs to exclude beyond built-in defaults.'),
   max_file_size_kb: z
     .number()
-    .int()
+    .int().positive()
     .default(512)
     .describe('Skip files larger than this (KB).'),
   batch_size: z
     .number()
-    .int()
+    .int().positive()
     .optional()
     .describe('Phase 2 embedding batch size (default: 20 for OpenRouter).'),
   enrich: z
@@ -61,12 +61,12 @@ export const START_INDEXING_JSON_SCHEMA = {
   required: ['project_path'],
   properties: {
     project_path:     { type: 'string',  description: 'Absolute project root path.' },
-    phases:           { type: 'array', items: { type: 'string', enum: ['discovery', 'embedding'] }, default: ['discovery', 'embedding'], description: 'Run discovery (scan/chunk), embedding (vectors), or both.' },
+    phases:           { type: 'array', minItems: 1, items: { type: 'string', enum: ['discovery', 'embedding'] }, default: ['discovery', 'embedding'], description: 'Run discovery (scan/chunk), embedding (vectors), or both.' },
     force:            { type: 'boolean', default: false, description: 'Re-index all files; ignore change fingerprints.' },
     include_globs:    { type: 'array', items: { type: 'string' }, description: 'Glob allowlist; index only matching paths.' },
     exclude_globs:    { type: 'array', items: { type: 'string' }, description: 'Extra globs to exclude beyond built-in defaults.' },
-    max_file_size_kb: { type: 'integer', default: 512, description: 'Skip files larger than this (KB).' },
-    batch_size:       { type: 'integer', default: 20, description: 'Phase 2 embedding batch size (default: 20 for OpenRouter).' },
+    max_file_size_kb: { type: 'integer', minimum: 1, default: 512, description: 'Skip files larger than this (KB).' },
+    batch_size:       { type: 'integer', minimum: 1, default: 20, description: 'Phase 2 embedding batch size (default: 20 for OpenRouter).' },
     enrich:           { type: 'boolean', default: true, description: 'Generate chunk summary + tags via LLM before embedding.' },
     priority:         { type: 'string', enum: ['user_focus', 'recent', 'background'], default: 'background', description: 'Embedding queue priority: user_focus | recent | background.' },
   },

@@ -6,125 +6,134 @@ export interface TextChunk {
   raw_text: string;
 }
 
-const SENTENCE_END = /[.!?]\s+|[\n]/;
+interface ParagraphRange {
+  start: number;
+  end: number;
+}
 
 /**
  * Paragraph-aware chunker for prose text (md, txt, rst, html, xml).
- *
- * Strategy: split into paragraphs (double newline), accumulate into chunks
- * up to maxChars. If a single paragraph exceeds maxChars, split at sentence
- * boundaries. Approximates the Max-Min semantic grouping described in §2.2.3
- * without requiring an embedding model at parse time.
+ * Source offsets are retained through trimming and splitting so line metadata
+ * always refers to the original input.
  */
 export class SemanticChunker {
   private readonly maxChars: number;
 
   constructor(opts: { maxChars?: number } = {}) {
-    this.maxChars = opts.maxChars ?? DEFAULT_MAX_CHUNK_CHARS;
+    this.maxChars = Math.max(1, opts.maxChars ?? DEFAULT_MAX_CHUNK_CHARS);
   }
 
   chunk(text: string): TextChunk[] {
     const paragraphs = this.splitParagraphs(text);
+    const lineStarts = getLineStarts(text);
     const chunks: TextChunk[] = [];
-    let buffer: string[] = [];
-    let bufferLength = 0;
-    let bufferStart = 1;
-    let currentLine = 1;
+    let bufferStart: number | null = null;
+    let bufferEnd = 0;
 
-    for (const { text: para, startLine } of paragraphs) {
-      const neededSpace = buffer.length > 0 ? bufferLength + 2 + para.length : para.length;
+    const flush = () => {
+      if (bufferStart === null) return;
+      chunks.push(this.makeChunk(text, bufferStart, bufferEnd, lineStarts));
+      bufferStart = null;
+    };
 
-      if (neededSpace <= this.maxChars) {
-        if (buffer.length === 0) bufferStart = startLine;
-        buffer.push(para);
-        bufferLength = neededSpace;
-      } else {
-        // Flush current buffer
-        if (buffer.length > 0) {
-          const raw = buffer.join('\n\n');
-          const endLine = startLine - 1;
-          chunks.push({ start_line: bufferStart, end_line: endLine, raw_text: raw });
-        }
-
-        // Handle oversized single paragraph
-        if (para.length > this.maxChars) {
-          const subChunks = this.splitBySentences(para, startLine);
-          chunks.push(...subChunks);
-          buffer = [];
-          bufferLength = 0;
-          const lastChunk = subChunks.at(-1);
-          currentLine = lastChunk ? lastChunk.end_line + 1 : startLine;
-        } else {
-          buffer = [para];
-          bufferLength = para.length;
-          bufferStart = startLine;
-        }
+    for (const paragraph of paragraphs) {
+      const paragraphLength = paragraph.end - paragraph.start;
+      if (paragraphLength > this.maxChars) {
+        flush();
+        chunks.push(...this.splitOversizedParagraph(text, paragraph, lineStarts));
+        continue;
       }
 
-      currentLine = startLine + para.split('\n').length;
+      const combinedLength = bufferStart === null
+        ? paragraphLength
+        : paragraph.end - bufferStart;
+      if (bufferStart !== null && combinedLength > this.maxChars) {
+        flush();
+        bufferStart = paragraph.start;
+      } else if (bufferStart === null) {
+        bufferStart = paragraph.start;
+      }
+      bufferEnd = paragraph.end;
     }
 
-    if (buffer.length > 0) {
-      const raw = buffer.join('\n\n');
-      chunks.push({ start_line: bufferStart, end_line: currentLine, raw_text: raw });
-    }
-
+    flush();
     return chunks;
   }
 
-  private splitParagraphs(text: string): { text: string; startLine: number }[] {
-    const result: { text: string; startLine: number }[] = [];
-    let lineNum = 1;
+  private splitParagraphs(text: string): ParagraphRange[] {
+    const result: ParagraphRange[] = [];
+    const separators = /\n{2,}/g;
+    let blockStart = 0;
 
-    for (const block of text.split(/\n{2,}/)) {
-      const trimmed = block.trim();
-      if (trimmed) result.push({ text: trimmed, startLine: lineNum });
-      lineNum += block.split('\n').length + 1; // +1 for the separator
+    const addTrimmedBlock = (start: number, end: number) => {
+      while (start < end && /\s/.test(text[start]!)) start++;
+      while (end > start && /\s/.test(text[end - 1]!)) end--;
+      if (start < end) result.push({ start, end });
+    };
+
+    for (const match of text.matchAll(separators)) {
+      const separatorStart = match.index!;
+      addTrimmedBlock(blockStart, separatorStart);
+      blockStart = separatorStart + match[0].length;
+    }
+    addTrimmedBlock(blockStart, text.length);
+    return result;
+  }
+
+  private splitOversizedParagraph(
+    text: string,
+    paragraph: ParagraphRange,
+    lineStarts: number[],
+  ): TextChunk[] {
+    const result: TextChunk[] = [];
+    let cursor = paragraph.start;
+
+    while (cursor < paragraph.end) {
+      const limit = Math.min(cursor + this.maxChars, paragraph.end);
+      const end = limit === paragraph.end ? limit : this.findCut(text, cursor, limit);
+      result.push(this.makeChunk(text, cursor, end, lineStarts));
+      cursor = end;
     }
 
     return result;
   }
 
-  private splitBySentences(para: string, startLine: number): TextChunk[] {
-    const chunks: TextChunk[] = [];
-    let cursor = 0;
-    let lineOffset = 0;
-
-    while (cursor < para.length) {
-      const slice = para.slice(cursor, cursor + this.maxChars);
-      const cut = this.findSentenceBoundary(slice);
-      const segment = slice.slice(0, cut).trim();
-
-      if (segment) {
-        const segLines = segment.split('\n').length;
-        chunks.push({
-          start_line: startLine + lineOffset,
-          end_line: startLine + lineOffset + segLines - 1,
-          raw_text: segment,
-        });
-        lineOffset += segLines;
-      }
-
-      cursor += cut;
+  private findCut(text: string, start: number, limit: number): number {
+    for (let i = limit - 1; i > start + (limit - start) / 2; i--) {
+      if (/[.!?]/.test(text[i]!) && /\s/.test(text[i + 1] ?? '')) return i + 1;
     }
-
-    return chunks;
+    for (let i = limit - 1; i > start + (limit - start) / 2; i--) {
+      if (/\s/.test(text[i]!)) return i + 1;
+    }
+    return limit;
   }
 
-  private findSentenceBoundary(text: string): number {
-    if (text.length <= this.maxChars) return text.length;
-    // Search backwards from the end for a sentence boundary
-    for (let i = text.length - 1; i > text.length / 2; i--) {
-      if (/[.!?]/.test(text[i]!) && (text[i + 1] === ' ' || text[i + 1] === '\n')) {
-        return i + 1;
-      }
-    }
-    // Fall back to last whitespace
-    for (let i = text.length - 1; i > text.length / 2; i--) {
-      if (/\s/.test(text[i]!)) return i;
-    }
-    return text.length;
+  private makeChunk(text: string, start: number, end: number, lineStarts: number[]): TextChunk {
+    return {
+      start_line: lineAt(lineStarts, start),
+      end_line: lineAt(lineStarts, Math.max(start, end - 1)),
+      raw_text: text.slice(start, end),
+    };
   }
+}
+
+function getLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\n') starts.push(i + 1);
+  }
+  return starts;
+}
+
+function lineAt(lineStarts: number[], offset: number): number {
+  let low = 0;
+  let high = lineStarts.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (lineStarts[middle]! <= offset) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 /** Strip HTML/XML tags, decode common entities, then chunk. */

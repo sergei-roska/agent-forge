@@ -12,7 +12,9 @@ import { validateProject } from './shared.js';
 import { buildWherePredicate } from '../storage/filters.js';
 import { LanceReader } from '../storage/LanceReader.js';
 import { SqliteReader } from '../storage/SqliteReader.js';
+import type { IndexStatsSnapshot } from '../storage/SqliteReader.js';
 import { doctorIndex, summarizeDoctor } from '../health/doctor.js';
+import { describeRequirement, resolveEmbedRequirement } from '../embedding/requirement.js';
 import { CONTRACT_VERSION, SCHEMA_VERSION, DEFAULT_TOP_K_CANDIDATES } from '../constants.js';
 
 const startedAt = Date.now();
@@ -29,44 +31,103 @@ export function makeHealthCheckTool(engine: SearchEngine): ToolDefinition {
 
       const lanceExists = LanceReader.exists(proj.path);
       const sqliteExists = SqliteReader.exists(proj.path);
-      const lance = lanceExists ? await engine.lance(proj.path) : null;
-      const sqlite = sqliteExists ? engine.sqlite(proj.path) : null;
-      const embed = await engine.getEmbedder().probe();
+      let lanceError: string | undefined;
+      let sqliteError: string | undefined;
+      let lance: Awaited<ReturnType<SearchEngine['lance']>> = null;
+      let sqlite: ReturnType<SearchEngine['sqlite']> = null;
+      if (lanceExists) {
+        try { lance = await engine.lance(proj.path); }
+        catch (error) { lanceError = errorMessage(error); }
+        if (!lance && !lanceError) lanceError = 'Reader could not open the existing database.';
+      }
+      if (sqliteExists) {
+        try { sqlite = engine.sqlite(proj.path); }
+        catch (error) { sqliteError = errorMessage(error); }
+        if (!sqlite && !sqliteError) sqliteError = 'Reader could not open the existing database.';
+      }
+      const where = buildWherePredicate(proj.path);
+      let compatibleVectors = 0;
+      let lanceProbeError: string | undefined;
+      let lanceFtsError: string | undefined;
+      if (lance) {
+        try { compatibleVectors = await lance.count(where); }
+        catch (error) { lanceProbeError = errorMessage(error); }
+        if (!lanceProbeError) {
+          try { await lance.ftsSearch('health probe', where, 1); }
+          catch (error) { lanceFtsError = errorMessage(error); }
+        }
+      }
+      let stats: IndexStatsSnapshot | undefined;
+      let keywordChunks = 0;
+      let sqliteProbeError: string | undefined;
+      if (sqlite) {
+        try {
+          stats = sqlite.stats(proj.path);
+          keywordChunks = sqlite.countChunksWithText(proj.path);
+        } catch (error) { sqliteProbeError = errorMessage(error); }
+      }
+      const lanceAvailable = lance !== null && !lanceProbeError;
+      const sqliteAvailable = sqlite !== null && !sqliteProbeError;
+      const { versions, errors: schemaProbeErrors } = await readSchemaVersions(lance, sqlite, proj.path);
+      const schemaMismatch = versions.some((version) => version !== SCHEMA_VERSION);
+      const embeddingCompatibility = await inspectEmbeddingCompatibility(lance, sqlite, proj.path, compatibleVectors);
+      let embed: { available: boolean; backend?: string; model?: string; error?: string } = { available: false };
+      if (compatibleVectors > 0 && embeddingCompatibility.requirement) {
+        try { embed = await engine.getEmbedder().probe(embeddingCompatibility.requirement); }
+        catch (error) { embed = { available: false, error: errorMessage(error) }; }
+      }
+      const semanticSearch = compatibleVectors > 0 && embed.available && !embeddingCompatibility.issue;
+      const keywordSearch = (keywordChunks > 0 && sqliteAvailable) ||
+        (compatibleVectors > 0 && lance !== null && !lanceProbeError && !lanceFtsError);
+      const retrievalAvailable = semanticSearch || keywordSearch;
 
       const warnings: string[] = [];
       if (!lanceExists) warnings.push('LanceDB index not found for this project.');
-      if (!embed.available) warnings.push('Embedding backend unavailable; semantic search will degrade to keyword-only.');
+      if (lanceError) warnings.push(`LANCEDB_UNREADABLE: ${lanceError}`);
+      if (lanceProbeError) warnings.push(`LANCEDB_PROBE_FAILED: ${lanceProbeError}`);
+      if (lanceFtsError) warnings.push(`LANCEDB_FTS_UNAVAILABLE: ${lanceFtsError}`);
+      if (sqliteError) warnings.push(`SQLITE_UNREADABLE: ${sqliteError}`);
+      if (sqliteProbeError) warnings.push(`SQLITE_PROBE_FAILED: ${sqliteProbeError}`);
+      for (const error of schemaProbeErrors) warnings.push(`SCHEMA_PROBE_FAILED: ${error}`);
+      if (!embed.available && compatibleVectors > 0) {
+        warnings.push(`EMBEDDING_BACKEND_UNAVAILABLE: ${embed.error ?? 'The index-selected embedding backend could not be verified.'}`);
+      }
+      if (schemaMismatch) warnings.push(`SCHEMA_VERSION_MISMATCH: Stored schema versions [${versions.join(', ')}] do not match ${SCHEMA_VERSION}; affected chunks are excluded from search.`);
+      if (embeddingCompatibility.issue) warnings.push(`EMBEDDING_MODEL_INCOMPATIBLE: ${embeddingCompatibility.issue}`);
+      else if (embeddingCompatibility.requirement?.source === 'inferred_from_dimension') {
+        warnings.push(`EMBEDDING_MODEL_INFERRED: ${describeRequirement(embeddingCompatibility.requirement)}.`);
+      }
 
-      const status = lanceExists || sqliteExists ? (embed.available ? 'ready' : 'degraded') : 'uninitialized';
+      const status = retrievalAvailable
+        ? (semanticSearch && keywordSearch && !schemaMismatch ? 'ready' : 'degraded')
+        : (lanceExists || sqliteExists || lanceError || sqliteError || lanceProbeError || sqliteProbeError || schemaMismatch)
+          ? 'degraded'
+          : 'uninitialized';
 
       const data: Record<string, unknown> = {
         status,
         version: CONTRACT_VERSION,
         schema_version: SCHEMA_VERSION,
         index_path: proj.path,
-        lancedb_available: lance !== null,
-        sqlite_available: sqliteExists,
+        lancedb_available: lanceAvailable,
+        sqlite_available: sqliteAvailable,
         embedding_backend: embed.available ? embed.backend : null,
         uptime_seconds: Math.round((Date.now() - startedAt) / 1000),
       };
 
       if (a.verbose) {
-        const compatibleVectors = lance
-          ? await lance.count(buildWherePredicate(proj.path)).catch(() => 0)
-          : 0;
-        const stats = sqlite?.stats(proj.path);
         const pendingChunks = stats?.pending_chunks ?? 0;
         const indexedChunks = (stats?.embedded_chunks ?? 0) + pendingChunks;
 
         const capabilities = {
-          semantic_search: compatibleVectors > 0,
-          keyword_search: indexedChunks > 0,
-          hybrid_search: compatibleVectors > 0 && indexedChunks > 0,
-          context_pack: indexedChunks > 0,
+          semantic_search: semanticSearch,
+          keyword_search: keywordSearch,
+          hybrid_search: semanticSearch && keywordSearch,
+          context_pack: keywordSearch,
         };
 
         data['indexed_chunks'] = compatibleVectors;
-        data['schema_versions_present'] = await lance?.distinctSchemaVersions(proj.path).catch(() => []) ?? [];
+        data['schema_versions_present'] = versions;
         data['index_capabilities'] = capabilities;
         data['pending_chunks'] = pendingChunks;
 
@@ -92,6 +153,10 @@ export function makeHealthCheckTool(engine: SearchEngine): ToolDefinition {
           projectPath: proj.path,
           lance,
           sqlite,
+          lanceExists,
+          sqliteExists,
+          lanceOpenError: lanceError ?? lanceProbeError ?? lanceFtsError,
+          sqliteOpenError: sqliteError ?? sqliteProbeError ?? schemaProbeErrors.find((e) => e.startsWith('SQLite:')),
         });
         data['index_diagnostics'] = summarizeDoctor(doctor);
         if (!doctor.healthy) {
@@ -116,10 +181,53 @@ export function makeIndexStatusTool(engine: SearchEngine): ToolDefinition {
       const proj = validateProject(a.project_path);
       if ('error' in proj) return proj.error;
 
-      const sqlite = engine.sqlite(proj.path);
-      const lance = await engine.lance(proj.path);
-      const stats = sqlite?.stats(proj.path);
-      const compatibleVectors = lance ? await lance.count(buildWherePredicate(proj.path)).catch(() => 0) : 0;
+      const warnings: string[] = [];
+      let sqlite: ReturnType<SearchEngine['sqlite']> = null;
+      let lance: Awaited<ReturnType<SearchEngine['lance']>> = null;
+      let stats: IndexStatsSnapshot | undefined;
+      let compatibleVectors = 0;
+      let lanceProbeError: string | undefined;
+      let lanceFtsAvailable = false;
+      let embedAvailable = false;
+      let ftsReadyChunks = 0;
+      try { sqlite = engine.sqlite(proj.path); }
+      catch (error) { warnings.push(`SQLITE_UNREADABLE: ${errorMessage(error)}`); }
+      try { lance = await engine.lance(proj.path); }
+      catch (error) { warnings.push(`LANCEDB_UNREADABLE: ${errorMessage(error)}`); }
+      if (!sqlite && SqliteReader.exists(proj.path) && !warnings.some((w) => w.startsWith('SQLITE_UNREADABLE:'))) {
+        warnings.push('SQLITE_UNREADABLE: Reader could not open the existing database.');
+      }
+      if (!lance && LanceReader.exists(proj.path) && !warnings.some((w) => w.startsWith('LANCEDB_UNREADABLE:'))) {
+        warnings.push('LANCEDB_UNREADABLE: Reader could not open the existing database.');
+      }
+      if (sqlite) {
+        try {
+          stats = sqlite.stats(proj.path);
+          ftsReadyChunks = sqlite.countChunksWithText(proj.path);
+        } catch (error) { warnings.push(`SQLITE_PROBE_FAILED: ${errorMessage(error)}`); }
+      }
+      if (lance) {
+        try { compatibleVectors = await lance.count(buildWherePredicate(proj.path)); }
+        catch (error) { lanceProbeError = errorMessage(error); warnings.push(`LANCEDB_PROBE_FAILED: ${lanceProbeError}`); }
+        if (compatibleVectors > 0 && !lanceProbeError) {
+          try { await lance.ftsSearch('health probe', buildWherePredicate(proj.path), 1); lanceFtsAvailable = true; }
+          catch { /* SQLite LIKE remains the keyword fallback. */ }
+        }
+      }
+      const embeddingCompatibility = await inspectEmbeddingCompatibility(lance, sqlite, proj.path, compatibleVectors);
+      if (embeddingCompatibility.issue) warnings.push(`EMBEDDING_MODEL_INCOMPATIBLE: ${embeddingCompatibility.issue}`);
+      else if (embeddingCompatibility.requirement?.source === 'inferred_from_dimension') {
+        warnings.push(`EMBEDDING_MODEL_INFERRED: ${describeRequirement(embeddingCompatibility.requirement)}.`);
+      }
+      if (compatibleVectors > 0 && embeddingCompatibility.requirement) {
+        try {
+          const probe = await engine.getEmbedder().probe(embeddingCompatibility.requirement);
+          embedAvailable = probe.available;
+          if (!probe.available) warnings.push(`EMBEDDING_BACKEND_UNAVAILABLE: ${probe.error ?? 'The index-selected embedding backend could not be verified.'}`);
+        } catch (error) {
+          warnings.push(`EMBEDDING_BACKEND_UNAVAILABLE: ${errorMessage(error)}`);
+        }
+      }
 
       const indexedChunks = (stats?.embedded_chunks ?? 0) + (stats?.pending_chunks ?? 0);
       const pendingChunks = stats?.pending_chunks ?? 0;
@@ -130,22 +238,22 @@ export function makeIndexStatusTool(engine: SearchEngine): ToolDefinition {
 
       // Probe FTS availability (chunks with text content, regardless of vector status).
       // fts_ready_chunks counts chunks that can serve keyword search right now.
-      const ftsReadyChunks = sqlite ? sqlite.countChunksWithText(proj.path) : 0;
 
       // Capability flags: what search modes are usable right now.
+      const semanticSearch = compatibleVectors > 0 && embedAvailable && !embeddingCompatibility.issue;
+      const keywordSearch = ftsReadyChunks > 0 || lanceFtsAvailable;
       const capabilities = {
         /** True when ≥1 vector is embedded and schema-compatible. */
-        semantic_search: compatibleVectors > 0,
+        semantic_search: semanticSearch,
         /** True when ≥1 chunk with text content exists (keyword/FTS or SQLite LIKE). */
-        keyword_search: indexedChunks > 0,
+        keyword_search: keywordSearch,
         /** True when both legs are available. */
-        hybrid_search: compatibleVectors > 0 && indexedChunks > 0,
+        hybrid_search: semanticSearch && keywordSearch,
         /** True when keyword_search is available (context pack builds from any search leg). */
-        context_pack: indexedChunks > 0,
+        context_pack: keywordSearch || semanticSearch,
       };
 
       // Actionable hints when the index is partially embedded.
-      const warnings: string[] = [];
       if (pendingChunks > 0 && embeddedChunks === 0) {
         warnings.push(
           `EMBEDDING_NOT_STARTED: ${pendingChunks} chunk(s) pending embedding. ` +
@@ -198,9 +306,22 @@ export function makeDoctorIndexTool(engine: SearchEngine): ToolDefinition {
       const proj = validateProject(a.project_path);
       if ('error' in proj) return proj.error;
 
-      const lance = await engine.lance(proj.path);
-      const sqlite = engine.sqlite(proj.path);
-      const result = await doctorIndex({ projectPath: proj.path, lance, sqlite });
+      const lanceExists = LanceReader.exists(proj.path);
+      const sqliteExists = SqliteReader.exists(proj.path);
+      let lanceError: string | undefined;
+      let sqliteError: string | undefined;
+      let lance: Awaited<ReturnType<SearchEngine['lance']>> = null;
+      let sqlite: ReturnType<SearchEngine['sqlite']> = null;
+      try { lance = await engine.lance(proj.path); }
+      catch (error) { lanceError = errorMessage(error); }
+      try { sqlite = engine.sqlite(proj.path); }
+      catch (error) { sqliteError = errorMessage(error); }
+      if (lanceExists && !lance && !lanceError) lanceError = 'Reader could not open the existing database.';
+      if (sqliteExists && !sqlite && !sqliteError) sqliteError = 'Reader could not open the existing database.';
+      const result = await doctorIndex({
+        projectPath: proj.path, lance, sqlite, lanceExists, sqliteExists,
+        lanceOpenError: lanceError, sqliteOpenError: sqliteError,
+      });
 
       const note = a.auto_fix
         ? 'auto_fix is read-only here. Run doctor_index with auto_fix=true on the Indexer service to apply repairs.'
@@ -275,4 +396,53 @@ export function makeExplainMatchTool(engine: SearchEngine): ToolDefinition {
 
 function round(n: number): number {
   return Math.round(n * 1e6) / 1e6;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function readSchemaVersions(
+  lance: Awaited<ReturnType<SearchEngine['lance']>>,
+  sqlite: ReturnType<SearchEngine['sqlite']>,
+  projectPath: string,
+): Promise<{ versions: string[]; errors: string[] }> {
+  const versions = new Set<string>();
+  const errors: string[] = [];
+  if (lance) {
+    try { for (const version of await lance.distinctSchemaVersions(projectPath)) versions.add(version); }
+    catch (error) { errors.push(`LanceDB: ${errorMessage(error)}`); }
+  }
+  if (sqlite) {
+    try { for (const version of sqlite.distinctSchemaVersions(projectPath)) versions.add(version); }
+    catch (error) { errors.push(`SQLite: ${errorMessage(error)}`); }
+  }
+  return { versions: [...versions], errors };
+}
+
+async function inspectEmbeddingCompatibility(
+  lance: Awaited<ReturnType<SearchEngine['lance']>>,
+  sqlite: ReturnType<SearchEngine['sqlite']>,
+  projectPath: string,
+  compatibleVectors: number,
+): Promise<{ requirement?: ReturnType<typeof resolveEmbedRequirement>; issue?: string }> {
+  if (compatibleVectors === 0) return {};
+  if (!lance) return { issue: 'LanceDB is unavailable for vector dimension checks' };
+
+  const vectorDim = await lance.vectorDim();
+  const provenance = sqlite?.indexProvenance(projectPath) ?? null;
+  if (vectorDim === undefined) {
+    return { issue: 'Stored vector dimension could not be read' };
+  }
+  if (provenance && provenance.vector_dim !== vectorDim) {
+    return {
+      issue: `Index provenance declares ${provenance.vector_dim} dimensions but LanceDB stores ${vectorDim}`,
+    };
+  }
+
+  const requirement = resolveEmbedRequirement(provenance, vectorDim);
+  if (!requirement) {
+    return { issue: `No supported embedding model is known for vector dimension ${vectorDim}` };
+  }
+  return { requirement };
 }

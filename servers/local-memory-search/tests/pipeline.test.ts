@@ -40,6 +40,12 @@ describe('normalizeQuery', () => {
     expect(n.keyword).not.toContain('the');
     expect(n.semantic).toBe('how does the useEffect hook work');
   });
+
+  it('keeps Unicode letters and numbers in keyword and fallback terms', () => {
+    expect(normalizeQuery('поиск ошибок').terms).toEqual(['поиск', 'ошибок']);
+    expect(normalizeQuery('αναζήτηση λαθών').terms).toEqual(['αναζήτηση', 'λαθών']);
+    expect(normalizeQuery('HTTP-404 v1.2.3').terms).toEqual(['http-404', 'v1.2.3']);
+  });
 });
 
 describe('fuseRrf', () => {
@@ -106,7 +112,7 @@ describe('truncateText', () => {
     expect(t.length).toBeLessThanOrEqual(40 + 4);
     expect(t.startsWith('A')).toBe(true);
     expect(t.endsWith('B')).toBe(true);
-    expect(t).toContain('…');
+    expect(t).toContain('...');
   });
   it('head keeps the start; tail keeps the end', () => {
     expect(truncateText(long, 30, 'head').startsWith('A')).toBe(true);

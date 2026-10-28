@@ -21,7 +21,7 @@ export function makeGetIndexingStatusTool(coordinator: RunCoordinator): ToolDefi
       }
       const { run_id, project_path } = parsed.data;
 
-      if (!run_id && project_path) {
+      if (project_path) {
         const pathErr = validateProjectPath(project_path);
         if (pathErr) return pathErr;
       }

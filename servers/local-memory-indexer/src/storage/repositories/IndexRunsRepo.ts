@@ -17,6 +17,8 @@ export interface IndexRun {
   error?: string;
   backend_used?: string;
   schema_version?: string;
+  options_json?: string;
+  pause_requested?: number;
 }
 
 export class IndexRunsRepo {
@@ -38,6 +40,8 @@ export class IndexRunsRepo {
       error:                null as unknown as string,
       backend_used:         null as unknown as string,
       schema_version:       null as unknown as string,
+      options_json:         null as unknown as string,
+      pause_requested:      0,
       ...run,
     };
     this.db
@@ -45,11 +49,13 @@ export class IndexRunsRepo {
         `INSERT INTO index_runs
           (run_id, project_path, phase, status, started_at, updated_at,
            files_discovered, files_parsed, chunks_created, chunks_updated,
-           chunks_embedded, chunks_total_pending, warnings, error, backend_used, schema_version)
+           chunks_embedded, chunks_total_pending, warnings, error, backend_used, schema_version,
+           options_json, pause_requested)
          VALUES
           (@run_id, @project_path, @phase, @status, @started_at, @updated_at,
            @files_discovered, @files_parsed, @chunks_created, @chunks_updated,
-           @chunks_embedded, @chunks_total_pending, @warnings, @error, @backend_used, @schema_version)`,
+           @chunks_embedded, @chunks_total_pending, @warnings, @error, @backend_used, @schema_version,
+           @options_json, @pause_requested)`,
       )
       .run(row);
   }

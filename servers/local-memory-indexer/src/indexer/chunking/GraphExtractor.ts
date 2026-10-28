@@ -42,12 +42,7 @@ export class GraphExtractor {
     const nodes: GraphNodeRow[] = [];
     const edges: GraphEdgeRow[] = [];
     
-    let sourceFile: ts.SourceFile;
-    try {
-      sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true);
-    } catch {
-      return { nodes, edges };
-    }
+    const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true);
 
     const currentScopes: string[] = [];
     const symbolToNodeId = new Map<string, string>();

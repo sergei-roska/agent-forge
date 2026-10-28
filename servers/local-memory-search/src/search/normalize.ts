@@ -28,7 +28,7 @@ export function normalizeQuery(raw: string): NormalizedQuery {
   const lowerIds = new Set(identifiers.map((i) => i.toLowerCase()));
 
   const lowered = semantic.toLowerCase();
-  const tokens = lowered.split(/[^a-z0-9_.]+/i).filter(Boolean);
+  const tokens = lowered.split(/[^\p{L}\p{N}._-]+/u).filter(Boolean);
 
   // Keep identifiers even if they would otherwise be a stop word; drop stop words.
   const kept = tokens.filter((t) => lowerIds.has(t) || !STOP_WORDS.has(t));

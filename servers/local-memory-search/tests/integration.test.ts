@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as lancedb from '@lancedb/lancedb';
 import { SearchEngine, type QueryEmbedderLike } from '../src/search/SearchEngine.js';
+import { getNeighbors } from '../src/search/neighbors.js';
 import { guardReadOnly } from '../src/storage/LanceReader.js';
 import { ReadOnlyViolationError } from '../src/errors/codes.js';
 import { seedLanceDb, seedSqlite, slugify, VECTOR_DIM, type SeedChunk } from './fixtures.js';
@@ -117,6 +118,34 @@ describe('SQLite fallback (no LanceDB)', () => {
     expect(r.stats.mode).toBe('sqlite_fallback');
     expect(r.stats.warnings.some((w) => w.includes('lancedb_connect_failed'))).toBe(true);
     expect(r.results.some((x) => x.row.file_path.includes('beta.ts'))).toBe(true);
+    engine.close();
+  });
+});
+
+describe('neighbor ordering (LanceDB)', () => {
+  it('finds nearest neighbors in a long, shuffled file with dense same-line chunks', async () => {
+    const neighborProject = '/virtual/neighbor-project';
+    const dense: SeedChunk[] = [];
+    for (let i = 0; i < 120; i++) {
+      dense.push({
+        chunk_id: `before-${String(i).padStart(3, '0')}`, file_path: `${neighborProject}/src/large.ts`,
+        start_line: 299, end_line: 299, text: `before ${i}`, vector: unit(0),
+      });
+      dense.push({
+        chunk_id: `after-${String(i).padStart(3, '0')}`, file_path: `${neighborProject}/src/large.ts`,
+        start_line: 301, end_line: 301, text: `after ${i}`, vector: unit(0),
+      });
+    }
+    dense.push({
+      chunk_id: 'target', file_path: `${neighborProject}/src/large.ts`,
+      start_line: 300, end_line: 300, text: 'target', vector: unit(0),
+    });
+    await seedLanceDb(dataRoot, neighborProject, dense.reverse(), false);
+
+    const engine = new SearchEngine(fakeEmbedder);
+    const neighbors = await getNeighbors(engine, neighborProject, 'target', 1, 1);
+    expect(neighbors.before.map((chunk) => chunk.chunk_id)).toEqual(['before-119']);
+    expect(neighbors.after.map((chunk) => chunk.chunk_id)).toEqual(['after-000']);
     engine.close();
   });
 });

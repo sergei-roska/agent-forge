@@ -107,4 +107,5 @@ export class FingerprintsRepo {
         .run(projectPath, ...filePaths);
     });
   }
+
 }

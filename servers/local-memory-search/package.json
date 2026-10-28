@@ -1,6 +1,6 @@
 {
   "name": "@local-memory/search",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "private": true,
   "description": "Read-only local memory search: hybrid/semantic/keyword, context packs, call graphs over LanceDB",
   "type": "module",

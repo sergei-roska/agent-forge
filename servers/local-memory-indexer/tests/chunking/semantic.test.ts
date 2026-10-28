@@ -58,6 +58,25 @@ describe('SemanticChunker', () => {
       expect(combined).toContain(word);
     }
   });
+
+  it('keeps fragments of one long source line on that original line', () => {
+    const text = 'x'.repeat(60);
+    const chunks = new SemanticChunker({ maxChars: 20 }).chunk(text);
+
+    expect(chunks.map((chunk) => chunk.raw_text).join('')).toBe(text);
+    expect(chunks).toHaveLength(3);
+    expect(chunks.every((chunk) => chunk.start_line === 1 && chunk.end_line === 1)).toBe(true);
+  });
+
+  it('uses original offsets across long paragraph separators and trimmed edges', () => {
+    const text = '  first  \n\n\n\n   second\nlast  ';
+    const chunks = new SemanticChunker({ maxChars: 100 }).chunk(text);
+
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]!.start_line).toBe(1);
+    expect(chunks[0]!.end_line).toBe(6);
+    expect(chunks[0]!.raw_text).toBe('first  \n\n\n\n   second\nlast');
+  });
 });
 
 describe('stripMarkup', () => {

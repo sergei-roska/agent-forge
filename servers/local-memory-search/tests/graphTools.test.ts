@@ -14,11 +14,16 @@ import { sqliteDbPath } from '../src/storage/paths.js';
 
 describe('Graph Search MCP Tools', () => {
   let projectPath: string;
+  let dataRoot: string;
+  let originalDataRoot: string | undefined;
   let engine: SearchEngine;
   let db: Database.Database;
 
   beforeEach(() => {
     projectPath = path.join(os.tmpdir(), `lms-graph-test-${Date.now()}-${Math.random()}`);
+    originalDataRoot = process.env['LOCAL_VECTOR_SEARCH_DATA_ROOT'];
+    dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lms-graph-root-'));
+    process.env['LOCAL_VECTOR_SEARCH_DATA_ROOT'] = dataRoot;
     // Ensure project path directory exists
     const dbPath = sqliteDbPath(projectPath);
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -76,9 +81,11 @@ describe('Graph Search MCP Tools', () => {
   });
 
   afterEach(() => {
-    engine.close();
-    db.close();
-    fs.rmSync(projectPath, { recursive: true, force: true });
+    engine?.close();
+    db?.close();
+    fs.rmSync(dataRoot, { recursive: true, force: true });
+    if (originalDataRoot === undefined) delete process.env['LOCAL_VECTOR_SEARCH_DATA_ROOT'];
+    else process.env['LOCAL_VECTOR_SEARCH_DATA_ROOT'] = originalDataRoot;
   });
 
   it('find_callers tool works correctly', async () => {
@@ -89,6 +96,32 @@ describe('Graph Search MCP Tools', () => {
     const data = res.data as { callers: any[] };
     expect(data.callers.length).toBe(1);
     expect(data.callers[0].source_symbol).toBe("UserService.getUser");
+  });
+
+  it('traverses callers by resolved node identity and ignores import edges', () => {
+    db.prepare(`INSERT INTO graph_nodes
+      (node_id, project_path, file_path, symbol_name, symbol_type, symbol_path, chunk_id, start_line, end_line)
+      VALUES
+      ('n_a_run', ?, 'src/a.ts', 'run', 'method', 'A.run', 'c1', 1, 3),
+      ('n_b_run', ?, 'src/b.ts', 'run', 'method', 'B.run', 'c1', 1, 3),
+      ('n_a_outer', ?, 'src/a.ts', 'outer', 'function', 'A.outer', 'c1', 5, 8),
+      ('n_b_outer', ?, 'src/b.ts', 'outer', 'function', 'B.outer', 'c1', 5, 8)
+    `).run(projectPath, projectPath, projectPath, projectPath);
+    db.prepare(`INSERT INTO graph_edges
+      (edge_id, project_path, source_node_id, target_node_name, target_node_id, relationship_type)
+      VALUES
+      ('e_a_leaf', ?, 'n_a_run', 'fetchUser', 'n_fetch', 'calls'),
+      ('e_a_outer', ?, 'n_a_outer', 'run', 'n_a_run', 'calls'),
+      ('e_b_outer', ?, 'n_b_outer', 'run', 'n_b_run', 'calls'),
+      ('e_import_leaf', ?, 'n_b_outer', 'fetchUser', NULL, 'imports')
+    `).run(projectPath, projectPath, projectPath, projectPath);
+
+    const callers = engine.sqlite(projectPath).findCallers(projectPath, 'fetchUser', 2);
+    expect(callers.map((caller) => caller.source_symbol).sort()).toEqual(['A.outer', 'A.run', 'UserService.getUser']);
+    expect(callers.every((caller) => caller.relationship_type === 'calls')).toBe(true);
+    expect(engine.sqlite(projectPath).findCallees(projectPath, 'run', 1)).toEqual([]);
+    expect(engine.sqlite(projectPath).findCallees(projectPath, 'A.run', 1)[0]?.target_symbol).toBe('fetchUser');
+    expect(engine.sqlite(projectPath).tracePath(projectPath, 'run', 'fetchUser')).toEqual([]);
   });
 
   it('find_callees tool works correctly', async () => {

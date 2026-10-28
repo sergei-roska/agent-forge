@@ -11,21 +11,23 @@ export function truncateText(
   maxChars: number,
   strategy: TruncateStrategy = 'middle',
 ): string {
-  if (maxChars <= 0 || text.length <= maxChars) return text;
-  const ellipsis = '\n…\n';
+  const budget = Number.isFinite(maxChars) ? Math.max(0, Math.floor(maxChars)) : 0;
+  if (budget === 0) return '';
+  if (text.length <= budget) return text;
+  const marker = '...';
+  if (budget <= marker.length) return marker.slice(0, budget);
 
   if (strategy === 'head') {
-    return text.slice(0, maxChars) + ' …';
+    return text.slice(0, budget - marker.length) + marker;
   }
   if (strategy === 'tail') {
-    return '… ' + text.slice(text.length - maxChars);
+    return marker + text.slice(text.length - (budget - marker.length));
   }
   // middle
-  const keep = maxChars - ellipsis.length;
-  if (keep <= 0) return text.slice(0, maxChars);
+  const keep = budget - marker.length;
   const headLen = Math.ceil(keep / 2);
   const tailLen = Math.floor(keep / 2);
-  return text.slice(0, headLen) + ellipsis + text.slice(text.length - tailLen);
+  return text.slice(0, headLen) + marker + text.slice(text.length - tailLen);
 }
 
 /** Full result record before field projection. */

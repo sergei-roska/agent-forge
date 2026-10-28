@@ -53,6 +53,7 @@ export async function buildContextPack(
   engine: SearchEngine,
   params: ContextPackParams,
 ): Promise<ContextPack> {
+  const maxChars = Number.isFinite(params.maxChars) ? Math.max(0, Math.floor(params.maxChars)) : 0;
   const outcome = await engine.retrieve({
     query: params.query,
     projectPath: params.projectPath,
@@ -68,7 +69,7 @@ export async function buildContextPack(
   if (outcome.empty) {
     return {
       files: [], excerpts: [],
-      budget: { max_chars: params.maxChars, used_chars: 0, truncated: false, truncate_strategy: params.truncateStrategy },
+      budget: { max_chars: maxChars, used_chars: 0, truncated: false, truncate_strategy: params.truncateStrategy },
       rerank_applied: false, warnings, empty: true,
     };
   }
@@ -108,7 +109,7 @@ export async function buildContextPack(
   const pushExcerpt = (row: ChunkRow, score: number, isNeighbor: boolean): boolean => {
     if (seen.has(row.chunk_id)) return true;
     const raw = row.text ?? row.raw_text ?? '';
-    const remaining = params.maxChars - used;
+    const remaining = maxChars - used;
     if (remaining <= 0) {
       truncated = true;
       return false;
@@ -143,6 +144,11 @@ export async function buildContextPack(
             params.neighborHops, params.neighborHops,
           ).then(nb => {
             neighborsMap.set(primary.row.chunk_id, nb);
+            warnings.push(...nb.warnings);
+          }).catch(() => {
+            // Neighbor context is optional. Preserve primary search results if
+            // an unexpected reader failure escapes the normal degradation path.
+            warnings.push('neighbor_read_unavailable: neighbor lookup failed.');
           })
         );
       }
@@ -165,12 +171,18 @@ export async function buildContextPack(
     }
   }
 
-  // Coherent reading order: group by file, then by start_line.
+  // Coherent reading order: group by file, then by source range and chunk ID.
+  // The ID tie-break preserves source order for same-line fragments regardless
+  // of retrieval rank or neighbor arrival order.
   excerpts.sort((a, b) =>
-    a.file_path < b.file_path ? -1 : a.file_path > b.file_path ? 1 : (a.start_line ?? 0) - (b.start_line ?? 0),
+    compareText(a.file_path, b.file_path)
+      || compareNullable(a.start_line, b.start_line)
+      || compareNullable(a.end_line, b.end_line)
+      || compareText(a.chunk_id, b.chunk_id),
   );
 
-  const files = fileOrder.map((fp) => {
+  const emittedFiles = [...new Set(excerpts.map((e) => e.file_path))];
+  const files = emittedFiles.map((fp) => {
     const count = excerpts.filter((e) => e.file_path === fp).length;
     const lang = primaryByFile.get(fp)?.[0]?.row.language ?? null;
     return { file_path: fp, language: lang, chunk_count: count };
@@ -180,7 +192,7 @@ export async function buildContextPack(
     files,
     excerpts,
     budget: {
-      max_chars: params.maxChars,
+      max_chars: maxChars,
       used_chars: used,
       truncated,
       truncate_strategy: params.truncateStrategy,
@@ -193,4 +205,15 @@ export async function buildContextPack(
 
 function round(n: number): number {
   return Math.round(n * 1e6) / 1e6;
+}
+
+function compareNullable(a: number | null, b: number | null): number {
+  if (a === b) return 0;
+  if (a === null) return -1;
+  if (b === null) return 1;
+  return a - b;
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }

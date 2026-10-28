@@ -14,6 +14,7 @@ import {
   resolveEmbedModelFor,
 } from '../../src/indexer/embedding/EmbeddingBackendFactory.js';
 import { IndexerError, ErrorCode } from '../../src/errors/codes.js';
+import { openChunksTable } from '../../src/storage/lancedb.js';
 
 const ENV_KEYS = ['EMBED_MODEL', 'LOCAL_VECTOR_SEARCH_DATA_ROOT'] as const;
 
@@ -150,6 +151,16 @@ describe('backend selection - OpenRouter-only gating', () => {
           backend: 'openrouter', model: 'qwen/qwen3-embedding-8b', vectorDim: 4096,
         }),
       ).resolves.toBeUndefined();
+    });
+
+    it('checks the physical table dimension independently of conflicting metadata', async () => {
+      await openChunksTable(projectDir, 3072);
+      recordIndexProvenance(db, projectDir, 'openrouter', 'qwen/qwen3-embedding-8b', 4096);
+      await expect(
+        assertPreflightMatchesIndex(db, projectDir, {
+          backend: 'openrouter', model: 'qwen/qwen3-embedding-8b', vectorDim: 4096,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.BACKEND_INDEX_MISMATCH });
     });
   });
 

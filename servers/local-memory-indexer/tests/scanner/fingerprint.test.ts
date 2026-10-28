@@ -49,11 +49,51 @@ describe('FingerprintDiffer — incremental indexing', () => {
     const file = path.join(projectDir, 'b.ts');
     fs.writeFileSync(file, 'export const y = 2;');
 
-    await differ.diff([makeFileRecord(file)]); // first run
+    await differ.diff([makeFileRecord(file)]); // first discovery
+    fps.updateStatus(projectDir, file, 'parsed');
     const results = await differ.diff([makeFileRecord(file)]); // second run
     const result = results.find((r) => r.file_path === file);
 
     expect(result?.status).toBe('up_to_date');
+  });
+
+  it('keeps an unchanged file pending when parsing did not complete', async () => {
+    const file = path.join(projectDir, 'interrupted.ts');
+    fs.writeFileSync(file, 'export const pending = true;');
+
+    await differ.diff([makeFileRecord(file)]);
+    const result = await differ.diff([makeFileRecord(file)]);
+
+    expect(result.find((r) => r.file_path === file)?.status).toBe('pending_parse');
+    expect(fps.getByPath(projectDir, file)?.status).toBe('pending_parse');
+  });
+
+  it('preserves retry status and count when unchanged content is scanned', async () => {
+    const file = path.join(projectDir, 'retry.ts');
+    fs.writeFileSync(file, 'export const retry = true;');
+
+    await differ.diff([makeFileRecord(file)]);
+    db.prepare(`UPDATE file_fingerprints SET status = 'error', retry_count = 2 WHERE file_path = ?`).run(file);
+    await differ.diff([makeFileRecord(file)]);
+
+    expect(fps.getByPath(projectDir, file)?.status).toBe('error');
+    expect(fps.getByPath(projectDir, file)?.retry_count).toBe(2);
+  });
+
+  it('preserves existing files outside a partial include_globs scan and retires explicit excludes', async () => {
+    const included = path.join(projectDir, 'included.ts');
+    const outside = path.join(projectDir, 'outside.ts');
+    fs.writeFileSync(included, 'const included = 1;');
+    fs.writeFileSync(outside, 'const outside = 2;');
+    await differ.diff([makeFileRecord(included), makeFileRecord(outside)]);
+    fps.updateStatus(projectDir, included, 'parsed');
+    fps.updateStatus(projectDir, outside, 'parsed');
+
+    await differ.diff([makeFileRecord(included)], false, { includeGlobs: ['included.ts'] });
+    expect(fps.getByPath(projectDir, outside)?.status).toBe('parsed');
+
+    await differ.diff([makeFileRecord(included)], false, { excludeGlobs: ['outside.ts'] });
+    expect(fps.getByPath(projectDir, outside)?.status).toBe('deleted');
   });
 
   it('changed file → pending_parse and old chunks → stale', async () => {
@@ -119,6 +159,8 @@ describe('FingerprintDiffer — incremental indexing', () => {
 
     // First run
     await differ.diff([makeFileRecord(fileA), makeFileRecord(fileB)]);
+    fps.updateStatus(projectDir, fileA, 'parsed');
+    fps.updateStatus(projectDir, fileB, 'parsed');
 
     // Modify only fileB
     await new Promise((r) => setTimeout(r, 10));

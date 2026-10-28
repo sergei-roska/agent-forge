@@ -28,6 +28,13 @@ export class GraphRepo {
   insertNodes(nodes: GraphNodeRow[]): void {
     if (nodes.length === 0) return;
 
+    withImmediate(this.db, () => {
+      this.insertNodesInTransaction(nodes);
+      this.resolveEdgesInTransaction(nodes[0]!.project_path, [...new Set(nodes.map((node) => node.symbol_name))]);
+    });
+  }
+
+  private insertNodesInTransaction(nodes: GraphNodeRow[]): void {
     const stmt = this.db.prepare(
       `INSERT INTO graph_nodes
         (node_id, project_path, file_path, symbol_name, symbol_type, symbol_path, chunk_id, start_line, end_line)
@@ -39,16 +46,18 @@ export class GraphRepo {
         end_line = excluded.end_line`,
     );
 
-    withImmediate(this.db, () => {
-      for (const node of nodes) {
-        stmt.run(node);
-      }
-    });
+    for (const node of nodes) {
+      stmt.run(node);
+    }
   }
 
   insertEdges(edges: GraphEdgeRow[]): void {
     if (edges.length === 0) return;
 
+    withImmediate(this.db, () => this.insertEdgesInTransaction(edges));
+  }
+
+  private insertEdgesInTransaction(edges: GraphEdgeRow[]): void {
     const stmt = this.db.prepare(
       `INSERT INTO graph_edges
         (edge_id, project_path, source_node_id, target_node_name, target_node_id, relationship_type)
@@ -58,36 +67,97 @@ export class GraphRepo {
         target_node_id = excluded.target_node_id`,
     );
 
+    for (const edge of edges) {
+      stmt.run(edge);
+    }
+  }
+
+  /** Replace all graph state owned by a file as one transaction. */
+  replaceFileGraph(
+    projectPath: string,
+    filePath: string,
+    nodes: GraphNodeRow[],
+    edges: GraphEdgeRow[],
+  ): void {
     withImmediate(this.db, () => {
-      for (const edge of edges) {
-        stmt.run(edge);
-      }
+      const affectedNames = new Set(
+        (this.db
+          .prepare(`SELECT symbol_name FROM graph_nodes WHERE project_path = ? AND file_path = ?`)
+          .all(projectPath, filePath) as { symbol_name: string }[])
+          .map((node) => node.symbol_name),
+      );
+      for (const node of nodes) affectedNames.add(node.symbol_name);
+      for (const edge of edges) affectedNames.add(edge.target_node_name);
+
+      // File-scoped deletion also removes old nodes without a chunk. SQLite
+      // cascades their outgoing edges and clears inbound target IDs.
+      this.db
+        .prepare(`DELETE FROM graph_nodes WHERE project_path = ? AND file_path = ?`)
+        .run(projectPath, filePath);
+
+      this.insertNodesInTransaction(nodes);
+      this.insertEdgesInTransaction(edges);
+      this.resolveEdgesInTransaction(projectPath, [...affectedNames]);
     });
   }
 
   deleteByFile(projectPath: string, filePath: string): void {
     withImmediate(this.db, () => {
+      const affectedNames = (this.db
+        .prepare(`SELECT DISTINCT symbol_name FROM graph_nodes WHERE project_path = ? AND file_path = ?`)
+        .all(projectPath, filePath) as { symbol_name: string }[])
+        .map((node) => node.symbol_name);
       // Deleting nodes will trigger cascade delete on graph_edges where source_node_id is node_id
       this.db
         .prepare(`DELETE FROM graph_nodes WHERE project_path = ? AND file_path = ?`)
         .run(projectPath, filePath);
+      this.resolveEdgesInTransaction(projectPath, affectedNames);
+    });
+  }
+
+  deleteByChunkIds(projectPath: string, chunkIds: string[]): void {
+    if (chunkIds.length === 0) return;
+    const placeholders = chunkIds.map(() => '?').join(', ');
+    withImmediate(this.db, () => {
+      const affectedNames = (this.db
+        .prepare(`SELECT DISTINCT symbol_name FROM graph_nodes WHERE project_path = ? AND chunk_id IN (${placeholders})`)
+        .all(projectPath, ...chunkIds) as { symbol_name: string }[])
+        .map((node) => node.symbol_name);
+      this.db
+        .prepare(`DELETE FROM graph_nodes WHERE project_path = ? AND chunk_id IN (${placeholders})`)
+        .run(projectPath, ...chunkIds);
+      this.resolveEdgesInTransaction(projectPath, affectedNames);
     });
   }
 
   resolveEdges(projectPath: string): void {
-    // Attempt to link unresolved target_node_id where target_node_name is unique in the project
-    withImmediate(this.db, () => {
-      // Find symbols that are uniquely named within the project path
-      this.db.prepare(
-        `UPDATE graph_edges
-         SET target_node_id = (
+    withImmediate(this.db, () => this.resolveEdgesInTransaction(projectPath));
+  }
+
+  private resolveEdgesInTransaction(projectPath: string, targetNames?: string[]): void {
+    if (targetNames !== undefined && targetNames.length === 0) return;
+    const targetNameFilter = targetNames === undefined
+      ? ''
+      : ` AND target_node_name IN (${targetNames.map(() => '?').join(', ')})`;
+    const params = targetNames === undefined ? [projectPath] : [projectPath, ...targetNames];
+
+    // Recompute previously resolved edges too: adding or removing a matching
+    // symbol can make a once-unique name ambiguous or unique again.
+    this.db.prepare(
+      `UPDATE graph_edges
+       SET target_node_id = CASE
+         WHEN 1 = (
+           SELECT COUNT(*) FROM graph_nodes
+           WHERE graph_nodes.project_path = graph_edges.project_path
+             AND graph_nodes.symbol_name = graph_edges.target_node_name
+         ) THEN (
            SELECT node_id FROM graph_nodes
            WHERE graph_nodes.project_path = graph_edges.project_path
              AND graph_nodes.symbol_name = graph_edges.target_node_name
-           LIMIT 1
          )
-         WHERE project_path = ? AND target_node_id IS NULL`
-      ).run(projectPath);
-    });
+         ELSE NULL
+       END
+       WHERE project_path = ?${targetNameFilter}`
+    ).run(...params);
   }
 }

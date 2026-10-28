@@ -1,10 +1,14 @@
 import type { ToolDefinition } from '../mcp/runtime.js';
 import { ok, err } from '../mcp/envelope.js';
-import { ErrorCode, IndexerError } from '../errors/codes.js';
+import { ErrorCode, IndexerError, LeaseLostError } from '../errors/codes.js';
 import { doctorIndexInputShape, DoctorIndexInputSchema } from '../contracts/doctorIndex.schema.js';
 import { validateProjectPath } from './validatePath.js';
 import { openDb } from '../storage/sqlite.js';
 import { IndexerDoctor } from '../health/doctor.js';
+import { ConcurrencyLock } from '../indexer/ConcurrencyLock.js';
+import { randomUUID } from 'node:crypto';
+import { LOCK_TTL_MS } from '../constants.js';
+import { resolveProjectIdentity } from '../storage/paths.js';
 
 export function makeDoctorIndexTool(): ToolDefinition {
   return {
@@ -23,10 +27,54 @@ export function makeDoctorIndexTool(): ToolDefinition {
       const pathErr = validateProjectPath(project_path);
       if (pathErr) return pathErr;
 
-      const db = openDb(project_path);
+      const lock = auto_fix ? new ConcurrencyLock() : undefined;
+      const ownerId = auto_fix ? `doctor:${randomUUID()}` : undefined;
+      let heartbeat: NodeJS.Timeout | undefined;
+      let leaseLoss: LeaseLostError | undefined;
+      const assertLease = () => {
+        if (!lock || !ownerId) return;
+        if (leaseLoss) throw leaseLoss;
+        try {
+          if (!lock.heartbeat(project_path, ownerId)) {
+            leaseLoss = new LeaseLostError(`Doctor repair lease ${ownerId} was lost; stopping before further writes.`, {
+              owner_id: ownerId,
+            });
+            throw leaseLoss;
+          }
+        } catch (err) {
+          if (err instanceof LeaseLostError) throw err;
+          leaseLoss = new LeaseLostError(`Doctor repair lease ${ownerId} could not be renewed; stopping before further writes.`, {
+            owner_id: ownerId,
+            cause: err instanceof Error ? err.message : String(err),
+          });
+          throw leaseLoss;
+        }
+      };
+      if (lock && ownerId) {
+        const lease = lock.reserve(project_path, ownerId);
+        if (!lease.acquired) {
+          return err(
+            ErrorCode.CONCURRENT_INDEXING_REJECTED,
+            `Cannot repair index while project lease is owned by ${lease.existing_run_id}.`,
+            { owner_id: lease.existing_run_id, lock_age_seconds: lease.lock_age_seconds },
+          );
+        }
+        heartbeat = setInterval(() => {
+          try { assertLease(); } catch { /* latch lease loss for the active repair */ }
+        }, Math.max(1000, Math.floor(LOCK_TTL_MS / 3)));
+        heartbeat.unref();
+      }
+
+      let db: ReturnType<typeof openDb> | undefined;
+      let storageProjectPath = project_path;
       try {
+        assertLease();
+        storageProjectPath = resolveProjectIdentity(project_path);
+        assertLease();
+        db = openDb(storageProjectPath);
+        assertLease();
         const doctor = new IndexerDoctor(db);
-        const result = await doctor.run(project_path, auto_fix);
+        const result = await doctor.run(storageProjectPath, auto_fix, assertLease);
 
         const summary = result.healthy
           ? `Index healthy for "${project_path}" (${result.checks.length} checks passed).`
@@ -39,7 +87,9 @@ export function makeDoctorIndexTool(): ToolDefinition {
         if (e instanceof IndexerError) return err(e.code, e.message, e.details);
         return err('INTERNAL_ERROR', e instanceof Error ? e.message : String(e));
       } finally {
-        db.close();
+        db?.close();
+        if (heartbeat) clearInterval(heartbeat);
+        if (lock && ownerId) lock.release(project_path, ownerId);
       }
     },
   };

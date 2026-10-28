@@ -41,8 +41,8 @@ export class FilterRules {
   private readonly maxBytes: number;
   private readonly excludeIg: Ignore;
   private readonly includeIg: Ignore | null;
-  /** Cache: directory path → merged Ignore instance */
-  private readonly gitignoreCache = new Map<string, Ignore>();
+  /** Cache: directory path → rules from the root through that directory. */
+  private readonly gitignoreCache = new Map<string, Array<{ dir: string; rules: Ignore }>>();
 
   constructor(
     private readonly projectRoot: string,
@@ -124,36 +124,61 @@ export class FilterRules {
   }
 
   private isGitignored(rel: string): boolean {
-    const ig = this.getGitignoreForPath(rel);
-    return ig.ignores(rel);
+    const normalized = toPosixPath(rel);
+    const isDirectory = normalized.endsWith('/');
+    const cleanPath = normalized.replace(/\/$/, '');
+    const segments = cleanPath.split('/').filter(Boolean);
+    const dirSegments = isDirectory ? segments : segments.slice(0, -1);
+
+    // Git does not descend into an ignored directory, so a nested .gitignore
+    // cannot restore a file below one. Check each ancestor before loading its
+    // own rules, then check the requested path against rules in scope.
+    for (let i = 1; i <= dirSegments.length; i++) {
+      const ancestor = dirSegments.slice(0, i).join('/');
+      const ancestorsRules = this.getGitignoreRules(path.posix.dirname(ancestor));
+      if (this.matchesGitignore(ancestor + '/', ancestorsRules)) return true;
+    }
+
+    return this.matchesGitignore(normalized, this.getGitignoreRules(path.posix.dirname(cleanPath)));
   }
 
-  private getGitignoreForPath(rel: string): Ignore {
-    // Build a merged Ignore from projectRoot/.gitignore + all sub-dir .gitignore files
-    // along the path. Cache by directory so we don't reparse on every file.
-    const dir = path.dirname(rel);
-    if (this.gitignoreCache.has(dir)) return this.gitignoreCache.get(dir)!;
+  private matchesGitignore(
+    target: string,
+    rules: Array<{ dir: string; rules: Ignore }>,
+  ): boolean {
+    let ignored = false;
+    for (const layer of rules) {
+      const scopedPath = layer.dir === '.' ? target : path.posix.relative(layer.dir, target);
+      if (!scopedPath || scopedPath.startsWith('../')) continue;
+      const result = layer.rules.checkIgnore(scopedPath);
+      if (result.rule) ignored = result.ignored;
+    }
+    return ignored;
+  }
 
-    const ig = ignore();
-    // Load .gitignore files from projectRoot down to the file's directory.
-    const segments = dir === '.' ? [] : dir.split(path.sep);
-    const dirs = ['', ...segments.map((_, i) => segments.slice(0, i + 1).join(path.sep))];
+  private getGitignoreRules(dir: string): Array<{ dir: string; rules: Ignore }> {
+    // Keep each file's patterns intact and evaluate paths relative to that
+    // file's directory. Prefixing patterns changes negation, anchoring, and
+    // slashless recursive matching.
+    const normalizedDir = dir || '.';
+    if (this.gitignoreCache.has(normalizedDir)) return this.gitignoreCache.get(normalizedDir)!;
+
+    const segments = normalizedDir === '.' ? [] : normalizedDir.split('/');
+    const dirs = ['.', ...segments.map((_, i) => segments.slice(0, i + 1).join('/'))];
+    const rules: Array<{ dir: string; rules: Ignore }> = [];
 
     for (const d of dirs) {
-      const giPath = path.join(this.projectRoot, d, '.gitignore');
+      const giPath = path.join(this.projectRoot, d === '.' ? '' : d, '.gitignore');
       if (fs.existsSync(giPath)) {
-        const content = fs.readFileSync(giPath, 'utf8');
-        const prefix = d ? d + '/' : '';
-        // Re-scope rules: entries in sub-dir .gitignore apply relative to that dir.
-        const rules = content
-          .split('\n')
-          .filter((l) => l.trim() && !l.startsWith('#'))
-          .map((l) => (d ? prefix + l.trimStart() : l));
-        ig.add(rules);
+        rules.push({ dir: d, rules: ignore().add(fs.readFileSync(giPath, 'utf8')) });
       }
     }
 
-    this.gitignoreCache.set(dir, ig);
-    return ig;
+    this.gitignoreCache.set(normalizedDir, rules);
+    return rules;
   }
+}
+
+function toPosixPath(value: string): string {
+  return value.split(path.sep).join('/');
 }

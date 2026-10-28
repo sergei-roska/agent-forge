@@ -21,9 +21,9 @@ export function validateProjectPath(projectPath: unknown): McpResponseEnvelope |
     return err(ErrorCode.PATH_TRAVERSAL, 'project_path contains invalid null byte.');
   }
 
-  // path.normalize resolves any .. segments — if result differs, it contained traversal
-  const normalized = path.normalize(projectPath);
-  if (normalized !== projectPath && normalized !== projectPath.replace(/\/+$/, '')) {
+  const withoutTrailingSlash = projectPath.replace(/\/+$/, '') || path.parse(projectPath).root;
+  const normalized = path.resolve(projectPath);
+  if (normalized !== withoutTrailingSlash) {
     return err(ErrorCode.PATH_TRAVERSAL, 'project_path contains path traversal sequence.');
   }
 

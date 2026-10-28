@@ -2,7 +2,7 @@
   "id": "local-memory-search",
   "name": "Local Memory Search",
   "description": "Read-only consumer over shared LanceDB/SQLite index: hybrid/semantic/keyword search, context packs, chunk neighbors, call/import graphs, path tracing, health diagnostics. Degrades to keyword/SQLite when vectors unavailable. Use for 'find code like X / who calls Y / load context pack'. NOT for indexing/writing (-> local-memory-indexer), NOT for Drupal-surface reference edges without index (-> drupal-codebase-introspect:trace_code_references), NOT for live Drupal runtime state.",
-  "version": "1.0.0",
+  "version": "1.0.19",
   "capabilities": {
     "tools": true
   },

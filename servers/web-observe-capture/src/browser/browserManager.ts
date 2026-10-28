@@ -72,6 +72,28 @@ export class BrowserManager {
 
     const page = await context.newPage();
 
+    const validateNavUrl = (targetUrl: string) => {
+      const u = new URL(targetUrl);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+        throw new Error(`Forbidden protocol '${u.protocol}': only http and https are permitted.`);
+      }
+      const host = u.hostname.toLowerCase();
+      if (host === '169.254.169.254' || host.startsWith('169.254.') || host === 'metadata.google.internal') {
+        throw new Error('Access to link-local/cloud metadata addresses is prohibited.');
+      }
+    };
+
+    validateNavUrl(url);
+
+    await page.route('**', (route) => {
+      try {
+        validateNavUrl(route.request().url());
+        route.continue();
+      } catch {
+        route.abort('blockedbyclient');
+      }
+    });
+
     try {
       if (options.authenticate) {
         await options.authenticate(page);

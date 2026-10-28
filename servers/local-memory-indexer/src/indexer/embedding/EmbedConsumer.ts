@@ -31,12 +31,11 @@ function buildRecord(
   chunk: ChunkQueueRow,
   vector: number[],
   enrichResult: { summary: string; tags: string[] } | null,
+  text: string,
   mtimeNs: bigint,
 ): Record<string, unknown> {
   let meta: AstMeta = {};
   try { meta = JSON.parse(chunk.ast_metadata ?? '{}') as AstMeta; } catch { /* noop */ }
-
-  const text = chunk.enriched_text ?? chunk.raw_text ?? '';
 
   return {
     chunk_id:         chunk.chunk_id,
@@ -72,15 +71,19 @@ export interface ConsumerOptions {
   vectorDim?: number;
   batchSize?: number;
   enrich?: boolean;
+  /** Verifies that this run still owns the project lease before it reads or writes. */
+  assertLease?: () => void;
 }
 
 export interface ConsumerStats {
   chunks_embedded: number;
   chunks_errored: number;
   batches_processed: number;
-  backend_used: 'ollama' | 'gemini' | 'openrouter';
+  backend_used: 'openrouter';
   paused: boolean;
   interrupted: boolean;
+  final_status: 'completed' | 'paused' | 'interrupted';
+  remaining_errors: number;
 }
 
 // ── EmbedConsumer ─────────────────────────────────────────────────────────────
@@ -141,18 +144,38 @@ export class EmbedConsumer {
       chunks_embedded: 0,
       chunks_errored:  0,
       batches_processed: 0,
-      backend_used: 'ollama',
+      backend_used: 'openrouter',
       paused: false,
       interrupted: false,
+      final_status: 'completed',
+      remaining_errors: 0,
     };
+    let leaseLost = false;
+    const assertLease = () => {
+      if (!opts.assertLease) return;
+      try {
+        opts.assertLease();
+      } catch (err) {
+        leaseLost = true;
+        throw err;
+      }
+    };
+
+    try {
 
     // Resolve backend and probe vector dimension
     let backend: EmbeddingBackend;
     try {
+      assertLease();
       backend = this._backendOverride ?? await createEmbeddingBackend({ backend: opts.backend });
+      assertLease();
     } catch (err) {
+      if (leaseLost) throw err;
+      result.interrupted = true;
+      result.final_status = 'interrupted';
+      assertLease();
       this.runs.update(runId, {
-        status: 'paused',
+        status: 'interrupted',
         error: err instanceof Error ? err.message : String(err),
         updated_at: Date.now(),
       });
@@ -164,7 +187,14 @@ export class EmbedConsumer {
     this.activeBackend = backend;
     result.backend_used = backend.name;
 
-    const vectorDim = opts.vectorDim ?? (await probeVectorDim(backend));
+    let vectorDim: number;
+    try {
+      vectorDim = opts.vectorDim ?? (await probeVectorDim(backend));
+    } catch (err) {
+      assertLease();
+      throw err;
+    }
+    assertLease();
     const batchSize = opts.batchSize ?? backend.batchSize;
     const embedModel =
       backend.model ?? opts.embedModel ?? resolveEmbedModelFor(cfg);
@@ -172,10 +202,31 @@ export class EmbedConsumer {
     // Open LanceDB table (create with correct dims if new)
     let table: lancedb.Table;
     try {
-      table = await withLanceDbRetry(() => openChunksTable(this.projectPath, vectorDim));
+      assertLease();
+      table = await withLanceDbRetry(() => {
+        assertLease();
+        return openChunksTable(this.projectPath, vectorDim, assertLease);
+      });
+      assertLease();
     } catch (err) {
+      if (leaseLost) throw err;
+      assertLease();
       this.runs.update(runId, { status: 'interrupted', error: String(err), updated_at: Date.now() });
       result.interrupted = true;
+      result.final_status = 'interrupted';
+      return result;
+    }
+
+    assertLease();
+    const vectorField = (await table.schema()).fields.find((field) => field.name === 'vector');
+    assertLease();
+    const tableDim = (vectorField?.type as { listSize?: number } | undefined)?.listSize;
+    if (tableDim !== vectorDim) {
+      const error = `LanceDB vector dimension ${String(tableDim)} does not match embedding dimension ${vectorDim}`;
+      assertLease();
+      this.runs.update(runId, { status: 'interrupted', error, updated_at: Date.now() });
+      result.interrupted = true;
+      result.final_status = 'interrupted';
       return result;
     }
 
@@ -185,13 +236,20 @@ export class EmbedConsumer {
         ? new OpenRouterEnricher(cfg.enrichModel)
         : null;
 
+    assertLease();
     this.runs.update(runId, {
       status: 'running',
       backend_used: backend.name,
       updated_at: Date.now(),
     });
 
+    assertLease();
     let currentVectorCount = this.chunks.countEmbedded(this.projectPath);
+
+    // Retry batches left in error by an earlier process/run. A failed batch is
+    // attempted at most once per run and remains eligible on the next start.
+    assertLease();
+    this.db.prepare(`UPDATE chunks_queue SET embedding_status = 'pending', updated_at = ? WHERE project_path = ? AND embedding_status = 'error'`).run(Date.now(), this.projectPath);
 
     // ── Main loop ────────────────────────────────────────────────────────────
     const maxConsecutiveErrors = 3;
@@ -200,7 +258,9 @@ export class EmbedConsumer {
     let enrichMisses = 0;
 
     while (true) {
+      assertLease();
       if (this.pauseRequested) {
+        assertLease();
         this.runs.update(runId, { status: 'paused', updated_at: Date.now() });
         result.paused = true;
         this.resolvePauseWaiters();
@@ -219,14 +279,27 @@ export class EmbedConsumer {
 
       try {
         const enrichResults = await this.enrichBatch(batch, enricher, cfg.enrichConcurrency);
+        assertLease();
         if (enricher) enrichMisses += enrichResults.filter((r) => r === null).length;
-        const vectors       = await this.embedBatch(batch, enrichResults, backend, { timeoutMs: 60_000 });
-        await this.upsertBatch(table, batch, vectors, enrichResults);
+        const texts = batch.map((chunk, i) => {
+          const fresh = enrichResults[i]?.enriched_text;
+          return fresh ?? chunk.enriched_text ?? chunk.raw_text ?? '';
+        });
+        const vectors = await this.embedBatch(texts, backend, { timeoutMs: 60_000 });
+        assertLease();
+        this.validateVectors(vectors, texts.length, vectorDim);
+        assertLease();
+        await this.upsertBatch(table, batch, vectors, enrichResults, texts, assertLease);
+        assertLease();
+        assertLease();
+        this.persistEnrichedText(batch, enrichResults);
+        assertLease();
         this.markEmbedded(batch, result.chunks_embedded);
 
         // Record what produced these vectors as soon as any land, so a run that
         // is later interrupted still leaves the index's provenance known.
         if (result.chunks_embedded === 0) {
+          assertLease();
           recordIndexProvenance(this.db, this.projectPath, backend.name, embedModel, vectorDim);
         }
 
@@ -244,21 +317,25 @@ export class EmbedConsumer {
           backend:                backend.name,
         });
 
+        assertLease();
         this.runs.update(runId, {
           chunks_embedded: result.chunks_embedded,
           updated_at: Date.now(),
         });
         currentVectorCount += batch.length;
+        assertLease();
         this.stats.setVectorCount(this.projectPath, currentVectorCount);
 
         if (this.pauseRequested) {
+          assertLease();
           this.runs.update(runId, { status: 'paused', updated_at: Date.now() });
           result.paused = true;
-          this.resolvePauseWaiters();
           break;
         }
       } catch (err) {
+        if (leaseLost) throw err;
         const ids = batch.map((c) => c.chunk_id);
+        assertLease();
         this.chunks.markError(ids);
         result.chunks_errored += batch.length;
         result.batches_processed += 1;
@@ -269,21 +346,22 @@ export class EmbedConsumer {
           (this.runs.getById(runId)?.warnings ?? '[]') as string,
         ) as string[];
         warnings.push(`batch error: ${errorMsg}`);
+        assertLease();
         this.runs.update(runId, { warnings: JSON.stringify(warnings), updated_at: Date.now() });
 
         // DATABASE_LOCKED after all retries → interrupt
         if (isLockError(err)) {
           log.error('batch failed: DATABASE_LOCKED, interrupting run', { warning_count: result.chunks_errored });
+          assertLease();
           this.runs.update(runId, { status: 'interrupted', error: errorMsg, updated_at: Date.now() });
           result.interrupted = true;
-          this.resolvePauseWaiters();
           return result;
         }
 
         if (this.pauseRequested && errorMsg.includes('Embedding cancelled')) {
+          assertLease();
           this.runs.update(runId, { status: 'paused', updated_at: Date.now() });
           result.paused = true;
-          this.resolvePauseWaiters();
           break;
         }
 
@@ -304,9 +382,9 @@ export class EmbedConsumer {
             consecutive: consecutiveErrors,
             error: errorMsg,
           });
+          assertLease();
           this.runs.update(runId, { status: 'interrupted', error: stopMsg, updated_at: Date.now() });
           result.interrupted = true;
-          this.resolvePauseWaiters();
           return result;
         }
       }
@@ -321,14 +399,52 @@ export class EmbedConsumer {
       log.warn('enrichment degraded during run', { enrich_misses: enrichMisses, model: cfg.enrichModel });
       const warnings = JSON.parse((this.runs.getById(runId)?.warnings ?? '[]') as string) as string[];
       warnings.push(warning);
+      assertLease();
       this.runs.update(runId, { warnings: JSON.stringify(warnings), updated_at: Date.now() });
     }
 
     if (!result.interrupted && !result.paused) {
-      this.runs.update(runId, { status: 'completed', updated_at: Date.now() });
+      assertLease();
+      result.remaining_errors = this.countErrors();
+      if (result.remaining_errors > 0) {
+        const error = `Embedding stopped with ${result.remaining_errors} unresolved chunk error(s); resume the run to retry them.`;
+        result.interrupted = true;
+        result.final_status = 'interrupted';
+        assertLease();
+        this.runs.update(runId, { status: 'interrupted', error, updated_at: Date.now() });
+      } else {
+        result.final_status = result.paused ? 'paused' : 'completed';
+        assertLease();
+        this.runs.update(runId, { status: result.final_status, updated_at: Date.now() });
+      }
     }
 
     return result;
+    } catch (err) {
+      result.interrupted = true;
+      result.final_status = 'interrupted';
+      if (leaseLost) throw err;
+      const error = err instanceof Error ? err.message : String(err);
+      assertLease();
+      this.runs.update(runId, { status: 'interrupted', error, updated_at: Date.now() });
+      throw err;
+    } finally {
+      this.activeBackend = null;
+      this.resolvePauseWaiters();
+      if (!leaseLost) {
+        result.remaining_errors = this.countErrors();
+        if (result.remaining_errors > 0) {
+          result.interrupted = true;
+          result.paused = false;
+          result.final_status = 'interrupted';
+          const error = `Embedding stopped with ${result.remaining_errors} unresolved chunk error(s); resume the run to retry them.`;
+          assertLease();
+          this.runs.update(runId, { status: 'interrupted', error, updated_at: Date.now() });
+        } else {
+          result.final_status = result.interrupted ? 'interrupted' : result.paused ? 'paused' : 'completed';
+        }
+      }
+    }
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────
@@ -341,8 +457,6 @@ export class EmbedConsumer {
     if (!enricher) return batch.map(() => null);
 
     const results = new Array(batch.length).fill(null);
-    const updates: { chunkId: string; enrichedText: string }[] = [];
-
     let currentIndex = 0;
     const worker = async () => {
       while (currentIndex < batch.length) {
@@ -351,9 +465,6 @@ export class EmbedConsumer {
         let meta = {};
         try { meta = JSON.parse(chunk.ast_metadata ?? '{}'); } catch { /* noop */ }
         const r = await enricher.enrich(chunk.raw_text ?? '', meta as never);
-        if (r) {
-          updates.push({ chunkId: chunk.chunk_id, enrichedText: r.enriched_text });
-        }
         results[index] = r;
       }
     };
@@ -364,24 +475,42 @@ export class EmbedConsumer {
     );
     await Promise.all(workers);
 
-    if (updates.length > 0) {
-      this.chunks.setEnrichedTextBatch(updates);
-    }
-
     return results as any;
   }
 
+  private persistEnrichedText(batch: ChunkQueueRow[], enrichResults: (unknown | null)[]): void {
+    const updates = batch.flatMap((chunk, index) => {
+      const enrichedText = (enrichResults[index] as { enriched_text?: string } | null)?.enriched_text;
+      return enrichedText ? [{ chunkId: chunk.chunk_id, enrichedText }] : [];
+    });
+    this.chunks.setEnrichedTextBatch(updates);
+  }
+
   private async embedBatch(
-    batch: ChunkQueueRow[],
-    enrichResults: (unknown | null)[],
+    texts: string[],
     backend: EmbeddingBackend,
     opts?: { timeoutMs?: number },
   ): Promise<number[][]> {
-    const texts = batch.map((chunk, i) => {
-      const enriched = (enrichResults[i] as { enriched_text?: string } | null)?.enriched_text;
-      return enriched ?? chunk.raw_text ?? '';
-    });
     return backend.embed(texts, opts);
+  }
+
+  private validateVectors(vectors: number[][], expectedCount: number, expectedDim: number): void {
+    if (!Array.isArray(vectors) || vectors.length !== expectedCount) {
+      throw new Error(`Embedding backend returned ${Array.isArray(vectors) ? vectors.length : 'invalid'} vectors for ${expectedCount} texts`);
+    }
+    if (!Number.isInteger(expectedDim) || expectedDim <= 0) {
+      throw new Error(`Invalid expected embedding dimension: ${expectedDim}`);
+    }
+    vectors.forEach((vector, index) => {
+      if (!Array.isArray(vector) || vector.length !== expectedDim || vector.some((value) => typeof value !== 'number' || !Number.isFinite(value))) {
+        throw new Error(`Embedding vector ${index} must contain ${expectedDim} finite numbers`);
+      }
+    });
+  }
+
+  private countErrors(): number {
+    const row = this.db.prepare(`SELECT COUNT(*) AS n FROM chunks_queue WHERE project_path = ? AND embedding_status = 'error'`).get(this.projectPath) as { n: number };
+    return row.n;
   }
 
   private async upsertBatch(
@@ -389,6 +518,8 @@ export class EmbedConsumer {
     batch: ChunkQueueRow[],
     vectors: number[][],
     enrichResults: (unknown | null)[],
+    texts: string[],
+    assertLease: () => void,
   ): Promise<void> {
     // Schema guard before every write batch (spec §5.2)
     assertSchemaVersion(SCHEMA_VERSION);
@@ -396,10 +527,11 @@ export class EmbedConsumer {
     const records = batch.map((chunk, i) => {
       const enriched = enrichResults[i] as { summary: string; tags: string[] } | null;
       const mtimeNs  = this.getMtimeNs(chunk.file_path);
-      return buildRecord(chunk, vectors[i]!, enriched, mtimeNs);
+      return buildRecord(chunk, vectors[i]!, enriched, texts[i]!, mtimeNs);
     });
 
     await withLanceDbRetry(async () => {
+      assertLease();
       await table
         .mergeInsert('chunk_id')
         .whenMatchedUpdateAll()

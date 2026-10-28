@@ -6,8 +6,8 @@ navigation, and health diagnostics - over the LanceDB index produced by the
 companion **`local-memory-indexer`** (Spec 08.1).
 
 It runs in **strict read-only mode**: it never writes to LanceDB, never mutates
-the SQLite state DB, and never writes to the filesystem. This guarantees agent
-search latency is never impacted by background indexing writes.
+the SQLite state DB, and never creates index storage. Background indexing can
+affect read latency; lock retries and fallback results surface that degradation.
 
 ## ✨ Features
 
@@ -17,14 +17,18 @@ search latency is never impacted by background indexing writes.
 - **Hybrid retrieval** - parallel vector ANN + BM25/FTS fused with Reciprocal
   Rank Fusion, an exact-identifier boost, recency boost, and relevance-gap
   filtering.
-- **Graceful degradation, never an error** - every tool returns a usable result
-  set with a `warnings[]` array. The cascade is: lock -> brute-force ANN -> FTS ->
+- **Graceful degradation** - available fallback results include a `warnings[]`
+  array. The cascade is: lock -> brute-force ANN -> FTS ->
   SQLite `LIKE`; embedding down -> keyword-only (`alpha=0`); LanceDB missing ->
-  SQLite fallback.
+  SQLite fallback. Invalid requests and unreadable fallback storage can still
+  return errors.
 - **Per-project isolation** - every query is filtered by `project_path` **and**
   `schema_version`; no cross-project federation.
 - **Agent-ready context packs** - token-budgeted excerpts with optional neighbor
   expansion and optional `qwen/qwen3-reranker-8b` cross-encoder re-ranking.
+- **Index freshness** - cached readers are checked against the selected storage
+  path and filesystem identity. Result keys include storage revisions;
+  `cache_bust` reopens readers and invalidates the project's cached results.
 
 ## 🧰 Available Tools (15, read-only)
 
@@ -66,7 +70,7 @@ Most search tools (`search_hybrid`, `search_semantic`, `search_keyword`) accept:
 | `exclude_fields` | array of strings | - | Omit these fields from the default set. |
 | `recency_weight` | number | `0.1` | Recency boost weight. Use `0` to disable. |
 | `gap_threshold` | number | `0.25` | Drop hits below this relevance-gap ratio. |
-| `cache_bust` | boolean | `false` | Bypass result cache. |
+| `cache_bust` | boolean | `false` | Reopen storage readers and invalidate the project's result cache. |
 
 `search_hybrid` additionally accepts:
 - `alpha` (number, default `0.65`): RRF semantic weight (`0` = keyword-only, `1` = semantic-only).
@@ -86,6 +90,16 @@ The `filters` object is strictly validated. The supported keys (all optional) ar
 
 > [!NOTE]
 > Keys like `file_path` and `chunk_kind` are NOT supported inside the `filters` object.
+
+SQLite fallback applies supported metadata filters before ranking and limiting,
+and excludes stale or superseded chunks. `last_commit_hash` returns no fallback
+hits because the checkpoint queue does not store commit hashes. Path prefixes
+and extensions are literal values, including `%` and `_` characters.
+
+The data root must match the indexer. Both servers use a readable directory
+prefix plus the SHA-256 digest of the canonical absolute project path. Verified
+legacy directories retain their exact stored project namespace; ambiguous
+ownership is rejected. Search never migrates or repairs that storage.
 
 ### Context & diagnostics highlights
 
@@ -423,4 +437,3 @@ When you are ready to construct a prompt for an LLM or want to verify the consis
     }
     ```
   - **Insight:** Validates the search index, check-pointing consistency between SQLite database records, LanceDB vector storage, and FTS indexing, providing diagnostic suggestions if any anomalies are found.
-

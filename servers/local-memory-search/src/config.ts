@@ -1,7 +1,8 @@
 import { homedir } from 'node:os';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve, sep } from 'node:path';
 import { SCHEMA_VERSION, DEFAULT_RERANK_MODEL } from './constants.js';
 import { resolveOpenRouterApiKey } from './embedding/openrouterApiKey.js';
+import { resolveProjectIdentity } from './storage/paths.js';
 
 export interface SearchConfig {
   dataRoot: string;
@@ -35,6 +36,11 @@ export function getConfig(): SearchConfig {
 
 export function resolveProjectPath(projectPath?: string): string {
   const raw = projectPath?.trim();
-  if (raw) return resolve(raw);
-  return getConfig().defaultProjectPath;
+  const requested = raw || getConfig().defaultProjectPath;
+  // Leave malformed inputs for validateProject() to report in its normal error
+  // envelope. Resolving them first would hide relative paths and traversal segments.
+  if (!isAbsolute(requested) || requested.includes('\0') || requested.split(sep).includes('..')) {
+    return requested;
+  }
+  return resolveProjectIdentity(requested);
 }

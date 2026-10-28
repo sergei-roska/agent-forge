@@ -14,6 +14,6 @@ export function createIndexerTools(coordinator: RunCoordinator): ToolDefinition[
     makeResumeIndexingTool(coordinator),
     makeGetIndexingStatusTool(coordinator),
     makeDoctorIndexTool(),
-    makeDeleteProjectIndexTool(),
+    makeDeleteProjectIndexTool(coordinator),
   ];
 }

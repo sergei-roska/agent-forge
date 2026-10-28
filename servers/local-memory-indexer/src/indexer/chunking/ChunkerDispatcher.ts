@@ -7,7 +7,7 @@ import { parseDocument } from './DocumentParser.js';
 import { FingerprintsRepo } from '../../storage/repositories/FingerprintsRepo.js';
 import { ChunksQueueRepo } from '../../storage/repositories/ChunksQueueRepo.js';
 import { IndexRunsRepo } from '../../storage/repositories/IndexRunsRepo.js';
-import { computeChunkIdFromText } from '../../identity/chunkId.js';
+import { computeChunkIdFromText, fragmentOrdinalsForChunks } from '../../identity/chunkId.js';
 import { ErrorCode } from '../../errors/codes.js';
 import { SCHEMA_VERSION, DEFAULT_MAX_CHUNK_CHARS, MAX_PARSE_RETRIES } from '../../constants.js';
 import { GraphRepo } from '../../storage/repositories/GraphRepo.js';
@@ -87,7 +87,18 @@ export class ChunkerDispatcher {
     this.semantic = new SemanticChunker();
   }
 
-  async dispatch(runId: string, runPriority: number): Promise<DispatchStats> {
+  async dispatch(runId: string, runPriority: number, assertLease?: () => void): Promise<DispatchStats> {
+    let leaseFailure: unknown;
+    const fence = () => {
+      if (!assertLease) return;
+      try {
+        assertLease();
+      } catch (err) {
+        leaseFailure = err;
+        throw err;
+      }
+    };
+    fence();
     const pending = this.fps.getPendingParse(this.projectPath);
     const stats: DispatchStats = {
       files_processed: 0,
@@ -98,17 +109,21 @@ export class ChunkerDispatcher {
     };
 
     for (const fp of pending) {
+      fence();
       if (fp.retry_count !== undefined && fp.retry_count >= MAX_PARSE_RETRIES) {
         stats.files_skipped++;
         continue;
       }
 
       try {
-        const count = await this.processFile(fp.file_path, fp.mtime_ns ?? 0, runPriority);
+        const count = await this.processFile(fp.file_path, fp.mtime_ns ?? 0, runPriority, fence);
+        fence();
         this.fps.updateStatus(this.projectPath, fp.file_path, 'parsed');
         stats.files_processed++;
         stats.chunks_created += count;
       } catch (err) {
+        if (leaseFailure !== undefined) throw leaseFailure;
+        fence();
         this.fps.incrementRetry(this.projectPath, fp.file_path);
         const msg = `[${ErrorCode.PHASE1_PARSE_ERROR}] ${fp.file_path}: ${err instanceof Error ? err.message : String(err)}`;
         stats.warnings.push(msg);
@@ -117,12 +132,14 @@ export class ChunkerDispatcher {
         // Re-read retry_count after increment
         const updated = this.fps.getByPath(this.projectPath, fp.file_path);
         if ((updated?.retry_count ?? 0) >= MAX_PARSE_RETRIES) {
+          fence();
           this.fps.updateStatus(this.projectPath, fp.file_path, 'parse_error');
         }
       }
 
       // Checkpoint progress to index_runs periodically
       if ((stats.files_processed + stats.files_errored) % 50 === 0) {
+        fence();
         this.runsRepo.update(runId, {
           files_parsed: stats.files_processed,
           chunks_created: stats.chunks_created,
@@ -132,6 +149,7 @@ export class ChunkerDispatcher {
     }
 
     // Final checkpoint
+    fence();
     this.runsRepo.update(runId, {
       files_parsed: stats.files_processed,
       chunks_created: stats.chunks_created,
@@ -140,6 +158,7 @@ export class ChunkerDispatcher {
     });
 
     // Resolve unresolved graph edge targets at the end of Phase 1
+    fence();
     try {
       this.graphRepo.resolveEdges(this.projectPath);
     } catch (resolveErr) {
@@ -153,7 +172,9 @@ export class ChunkerDispatcher {
     filePath: string,
     mtimeNs: number | bigint,
     runPriority: number,
+    assertLease: () => void,
   ): Promise<number> {
+    assertLease();
     const ext = path.extname(filePath).slice(1).toLowerCase();
     const route = routeExtension(ext);
 
@@ -161,9 +182,6 @@ export class ChunkerDispatcher {
 
     const priority = computePriority(runPriority, mtimeNs);
     const now = Date.now();
-
-    // First purge old graph nodes/edges for this file
-    this.graphRepo.deleteByFile(this.projectPath, filePath);
 
     if (route === 'ast') {
       let content = '';
@@ -173,13 +191,16 @@ export class ChunkerDispatcher {
         throw new Error(`Failed to read file: ${err}`);
       }
       const rawChunks = this.ast.chunkContent(content, ext);
-      const rows = rawChunks.map((c) => {
+      const fragmentOrdinals = fragmentOrdinalsForChunks(rawChunks);
+      const rows = rawChunks.map((c, index) => {
+        const fragmentOrdinal = fragmentOrdinals[index];
         const { chunk_id, content_hash } = computeChunkIdFromText({
           project_path: this.projectPath,
           file_path: filePath,
           start_line: c.start_line,
           end_line: c.end_line,
           raw_text: c.raw_text,
+          ...(fragmentOrdinal === undefined ? {} : { fragment_ordinal: fragmentOrdinal }),
         });
         return {
           chunk_id,
@@ -197,21 +218,19 @@ export class ChunkerDispatcher {
           schema_version: SCHEMA_VERSION,
         };
       });
-      this.chunksRepo.insertBatch(rows);
+      // Extract the replacement before any graph mutation. A failed parser or
+      // extractor leaves the last successful graph intact.
+      const chunkInfos = rows.map(r => ({
+        chunk_id: r.chunk_id,
+        start_line: r.start_line,
+        end_line: r.end_line
+      }));
+      const graph = this.graphExtractor.extract(filePath, content, chunkInfos);
 
-      // Now extract graph relationships
-      try {
-        const chunkInfos = rows.map(r => ({
-          chunk_id: r.chunk_id,
-          start_line: r.start_line,
-          end_line: r.end_line
-        }));
-        const graph = this.graphExtractor.extract(filePath, content, chunkInfos);
-        this.graphRepo.insertNodes(graph.nodes);
-        this.graphRepo.insertEdges(graph.edges);
-      } catch (graphErr) {
-        console.warn(`[GraphExtractor] Failed to extract graph for ${filePath}:`, graphErr);
-      }
+      assertLease();
+      this.chunksRepo.insertBatch(rows);
+      assertLease();
+      this.graphRepo.replaceFileGraph(this.projectPath, filePath, graph.nodes, graph.edges);
 
       return rows.length;
     }
@@ -221,6 +240,7 @@ export class ChunkerDispatcher {
 
     if (route === 'document') {
       const extracted = await parseDocument(filePath);
+      assertLease();
       if (!extracted) return 0;
       text = extracted;
     } else {
@@ -229,13 +249,16 @@ export class ChunkerDispatcher {
     }
 
     const textChunks = this.semantic.chunk(text);
-    const rows = textChunks.map((c) => {
+    const fragmentOrdinals = fragmentOrdinalsForChunks(textChunks);
+    const rows = textChunks.map((c, index) => {
+      const fragmentOrdinal = fragmentOrdinals[index];
       const { chunk_id, content_hash } = computeChunkIdFromText({
         project_path: this.projectPath,
         file_path: filePath,
         start_line: c.start_line,
         end_line: c.end_line,
         raw_text: c.raw_text,
+        ...(fragmentOrdinal === undefined ? {} : { fragment_ordinal: fragmentOrdinal }),
       });
       return {
         chunk_id,
@@ -253,6 +276,7 @@ export class ChunkerDispatcher {
         schema_version: SCHEMA_VERSION,
       };
     });
+    assertLease();
     this.chunksRepo.insertBatch(rows);
     return rows.length;
   }

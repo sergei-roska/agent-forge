@@ -90,13 +90,31 @@ export class OpenRouterBackend implements EmbeddingBackend {
         throw new Error(`Unexpected OpenRouter response shape: ${JSON.stringify(json).slice(0, 200)}`);
       }
 
-      // Sort embeddings by index to guarantee exact order
-      const sorted = [...json.data].sort((a, b) => a.index - b.index);
-      const vectors = sorted.map((item) => item.embedding ?? []);
-
-      if (vectors.length > 0 && vectors[0] && vectors[0].length > 0) {
-        this.cachedDimensions = vectors[0].length;
+      if (json.data.length !== texts.length) {
+        throw new Error(`OpenRouter returned ${json.data.length} embeddings for ${texts.length} inputs`);
       }
+
+      const byIndex: number[][] = new Array(texts.length);
+      for (const item of json.data) {
+        if (!Number.isInteger(item?.index) || item.index < 0 || item.index >= texts.length || byIndex[item.index] !== undefined) {
+          throw new Error(`OpenRouter returned invalid or duplicate embedding index: ${String(item?.index)}`);
+        }
+        if (!Array.isArray(item.embedding) || item.embedding.length === 0 || item.embedding.some((value) => typeof value !== 'number' || !Number.isFinite(value))) {
+          throw new Error(`OpenRouter returned an invalid embedding at index ${item.index}`);
+        }
+        byIndex[item.index] = item.embedding;
+      }
+      if (byIndex.some((vector) => vector === undefined)) {
+        throw new Error('OpenRouter response is missing one or more embedding indexes');
+      }
+
+      const vectors = byIndex;
+      const dimensions = vectors[0]!.length;
+      if (vectors.some((vector) => vector.length !== dimensions)) {
+        throw new Error('OpenRouter returned embeddings with inconsistent dimensions');
+      }
+
+      this.cachedDimensions = dimensions;
 
       return vectors;
     }

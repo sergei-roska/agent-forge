@@ -2,16 +2,21 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 
-/** Extract plain text from a PDF file. Returns empty string on failure. */
+/** Extract plain text from a PDF file. Errors are propagated so callers can retry. */
 export async function parsePdf(filePath: string): Promise<string> {
-  const pdfParse: (buf: Buffer) => Promise<{ text: string }> = require('pdf-parse');
+  const { PDFParse } = require('pdf-parse') as {
+    PDFParse: new (options: { data: Buffer }) => {
+      getText(): Promise<{ text: string }>;
+      destroy(): Promise<void>;
+    };
+  };
   const { readFile } = await import('node:fs/promises');
+  const parser = new PDFParse({ data: await readFile(filePath) });
   try {
-    const buf = await readFile(filePath);
-    const result = await pdfParse(buf);
-    return result.text ?? '';
-  } catch {
-    return '';
+    const result = await parser.getText();
+    return result.text;
+  } finally {
+    await parser.destroy();
   }
 }
 

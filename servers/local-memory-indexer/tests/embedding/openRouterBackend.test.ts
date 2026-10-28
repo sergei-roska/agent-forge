@@ -38,6 +38,23 @@ describe('OpenRouterBackend', () => {
     expect(result).toEqual(fakeVectors);
   });
 
+  it.each([
+    ['missing item', [{ index: 0, embedding: [1, 2, 3] }]],
+    ['duplicate index', [{ index: 0, embedding: [1] }, { index: 0, embedding: [2] }]],
+    ['out of range index', [{ index: 0, embedding: [1] }, { index: 2, embedding: [2] }]],
+    ['non-finite values', [{ index: 0, embedding: [1, Number.NaN] }, { index: 1, embedding: [2, 3] }]],
+    ['inconsistent dimensions', [{ index: 0, embedding: [1] }, { index: 1, embedding: [2, 3] }]],
+  ])('rejects malformed response: %s', async (_label, data) => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data }),
+    } as Response);
+
+    const backend = new OpenRouterBackend('google/gemini-embedding-2', 'test-or-key', 20);
+    await expect(backend.embed(['text 1', 'text 2'])).rejects.toThrow(/OpenRouter|embedding/i);
+  });
+
   it('reports capabilities correctly', async () => {
     const backend = new OpenRouterBackend(undefined, 'test-or-key', 20);
     const caps = await backend.getCapabilities();

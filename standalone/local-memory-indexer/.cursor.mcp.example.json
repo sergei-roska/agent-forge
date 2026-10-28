@@ -1,9 +1,10 @@
 {
   "mcpServers": {
     "local-memory-indexer": {
-      "command": "node",
+      "command": "npx",
       "args": [
-        "/home/sr/Projects/Workspace/agent-forge/standalone/local-memory-indexer/dist/index.js"
+        "-y",
+        "@local-memory/indexer@0.1.20"
       ]
     }
   }

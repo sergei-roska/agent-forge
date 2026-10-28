@@ -116,3 +116,25 @@ describe('AstChunker — unknown extension', () => {
     expect(chunks).toHaveLength(0);
   });
 });
+
+describe('AstChunker — oversized source ranges', () => {
+  it('preserves the suffix of a one-line source over 4000 characters', () => {
+    const source = 'x'.repeat(5001);
+    const chunks = new AstChunker({ maxLines: 120, maxChars: 4000 }).chunkContent(source, 'ts');
+
+    expect(chunks.map((chunk) => chunk.raw_text).join('')).toBe(source);
+    expect(chunks.every((chunk) => chunk.start_line === 1 && chunk.end_line === 1)).toBe(true);
+  });
+
+  it('preserves oversized multi-line ranges and reports actual source lines', () => {
+    const source = `${'a'.repeat(2300)}\n${'b'.repeat(2300)}\nend`;
+    const chunks = new AstChunker({ maxLines: 120, maxChars: 4000 }).chunkContent(source, 'ts');
+
+    expect(chunks.map((chunk) => chunk.raw_text).join('')).toBe(source);
+    expect(chunks.every((chunk) => chunk.start_line >= 1 && chunk.end_line <= 3)).toBe(true);
+    expect(chunks[0]!.start_line).toBe(1);
+    expect(chunks[0]!.end_line).toBe(2);
+    expect(chunks[1]!.start_line).toBe(2);
+    expect(chunks[1]!.end_line).toBe(3);
+  });
+});

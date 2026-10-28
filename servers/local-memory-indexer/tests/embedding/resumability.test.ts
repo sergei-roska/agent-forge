@@ -13,9 +13,11 @@ import type Database from 'better-sqlite3';
 
 /** Lightweight deterministic mock backend — returns 64-dim unit vectors. */
 class MockBackend implements EmbeddingBackend {
-  readonly name = 'ollama' as const;
+  readonly name = 'openrouter' as const;
   readonly batchSize: number;
   embedCount = 0;
+  inputs: string[][] = [];
+  invalidVectors?: number[][];
   /** If set, throws on the Nth embed() call. */
   throwOnCall?: number;
 
@@ -23,9 +25,11 @@ class MockBackend implements EmbeddingBackend {
 
   async embed(texts: string[]): Promise<number[][]> {
     this.embedCount++;
+    this.inputs.push(texts);
     if (this.throwOnCall !== undefined && this.embedCount === this.throwOnCall) {
       throw new Error('simulated embed failure');
     }
+    if (this.invalidVectors) return this.invalidVectors;
     return texts.map((t, i) => Array.from({ length: 64 }, (_, j) => (i + j + this.embedCount) * 0.001));
   }
 
@@ -35,7 +39,7 @@ class MockBackend implements EmbeddingBackend {
 
   async getCapabilities(): Promise<BackendCapabilities> {
     return {
-      name: 'ollama',
+      name: 'openrouter',
       model: 'mock',
       available: true,
       gpuAccelerated: false,
@@ -77,9 +81,12 @@ describe('EmbedConsumer — resumability', () => {
   let chunksRepo: ChunksQueueRepo;
   let runsRepo: IndexRunsRepo;
   let fpsRepo: FingerprintsRepo;
+  let previousDataRoot: string | undefined;
 
   beforeEach(() => {
     projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmi-resume-'));
+    previousDataRoot = process.env['LOCAL_VECTOR_SEARCH_DATA_ROOT'];
+    process.env['LOCAL_VECTOR_SEARCH_DATA_ROOT'] = path.join(projectDir, 'data');
     db = openDb(projectDir);
     chunksRepo = new ChunksQueueRepo(db);
     runsRepo   = new IndexRunsRepo(db);
@@ -89,6 +96,8 @@ describe('EmbedConsumer — resumability', () => {
 
   afterEach(() => {
     try { db.close(); } catch { /* may already be closed */ }
+    if (previousDataRoot === undefined) delete process.env['LOCAL_VECTOR_SEARCH_DATA_ROOT'];
+    else process.env['LOCAL_VECTOR_SEARCH_DATA_ROOT'] = previousDataRoot;
     fs.rmSync(projectDir, { recursive: true, force: true });
   });
 
@@ -124,9 +133,11 @@ describe('EmbedConsumer — resumability', () => {
     expect(stats1.chunks_errored).toBe(2);
     expect(chunksRepo.countEmbedded(projectDir)).toBe(4);
 
-    // Simulate restart: reset errored chunks to pending (mimics process kill + resume)
-    db.prepare(`UPDATE chunks_queue SET embedding_status='pending', retry_count=0 WHERE embedding_status='error'`).run();
-    expect(chunksRepo.countPending(projectDir)).toBe(2);
+    // Restart automatically retries errored chunks and preserves prior successful batches.
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM chunks_queue WHERE project_path = ? AND embedding_status = 'error'`).get(projectDir)).toEqual({ n: 2 });
+    expect(stats1.final_status).toBe('interrupted');
+    expect(stats1.remaining_errors).toBe(2);
+    expect(runsRepo.getById('run-2')?.status).toBe('interrupted');
 
     // Second run: only the 2 previously errored chunks are pending
     runsRepo.create({ run_id: 'run-3', project_path: projectDir, status: 'running', started_at: Date.now() });
@@ -214,5 +225,80 @@ describe('EmbedConsumer — resumability', () => {
     expect(stats.paused).toBe(true);
     expect(stats.chunks_embedded).toBeLessThanOrEqual(2);
     expect(runsRepo.getById('run-9')?.status).toBe('paused');
+  });
+
+  it('rejects malformed vectors before writing records and leaves chunks resumable', async () => {
+    seedChunks(chunksRepo, projectDir, 2);
+    runsRepo.create({ run_id: 'run-invalid-vector', project_path: projectDir, status: 'running', started_at: Date.now() });
+    const backend = new MockBackend(2);
+    backend.invalidVectors = [Array(64).fill(Number.NaN), Array(64).fill(1)];
+
+    const stats = await new EmbedConsumer(db, projectDir, backend).run('run-invalid-vector', { enrich: false, vectorDim: 64 });
+
+    expect(stats.final_status).toBe('interrupted');
+    expect(stats.remaining_errors).toBe(2);
+    expect(chunksRepo.countEmbedded(projectDir)).toBe(0);
+    const { openChunksTable } = await import('../../src/storage/lancedb.js');
+    const table = await openChunksTable(projectDir, 64);
+    expect(await table.countRows()).toBe(0);
+  });
+
+  it('uses stored enriched text consistently for embedding and Lance text', async () => {
+    const ids = seedChunks(chunksRepo, projectDir, 1);
+    const enrichedText = '[SUMMARY]\nstored summary\n[CODE]\nstored code';
+    chunksRepo.setEnrichedText(ids[0]!, enrichedText);
+    runsRepo.create({ run_id: 'run-enriched-resume', project_path: projectDir, status: 'running', started_at: Date.now() });
+    const backend = new MockBackend(2);
+
+    await new EmbedConsumer(db, projectDir, backend).run('run-enriched-resume', { enrich: false, vectorDim: 64 });
+
+    expect(backend.inputs[0]?.[0]).toBe(enrichedText);
+    const { openChunksTable } = await import('../../src/storage/lancedb.js');
+    const table = await openChunksTable(projectDir, 64);
+    const rows = await table.query().toArray();
+    expect(rows[0]?.['text']).toBe(enrichedText);
+  });
+
+  it('settles pause waiters when backend startup fails', async () => {
+    seedChunks(chunksRepo, projectDir, 1);
+    runsRepo.create({ run_id: 'run-pause-failure', project_path: projectDir, status: 'running', started_at: Date.now() });
+    const backend: EmbeddingBackend = {
+      name: 'openrouter',
+      batchSize: 2,
+      embed: async () => { throw new Error('probe failed'); },
+      healthCheck: async () => ({ healthy: true, latencyMs: 0 }),
+      getCapabilities: async () => ({ name: 'openrouter', model: 'mock', available: true, gpuAccelerated: false, maxBatchSize: 2, dimensions: 64, estimatedThroughput: 'test' }),
+    };
+    const consumer = new EmbedConsumer(db, projectDir, backend);
+    consumer.requestPause();
+    const acknowledged = consumer.waitForPause();
+
+    await expect(consumer.run('run-pause-failure')).rejects.toThrow('probe failed');
+    await expect(acknowledged).resolves.toBeUndefined();
+  });
+
+  it('stops without queue or Lance writes when lease is lost during embedding', async () => {
+    seedChunks(chunksRepo, projectDir, 1);
+    runsRepo.create({ run_id: 'run-lease-loss', project_path: projectDir, status: 'running', started_at: Date.now() });
+    let leaseValid = true;
+    const backend = new MockBackend(2);
+    backend.embed = async (texts: string[]) => {
+      backend.inputs.push(texts);
+      leaseValid = false;
+      return [Array(64).fill(1)];
+    };
+    const consumer = new EmbedConsumer(db, projectDir, backend);
+
+    await expect(consumer.run('run-lease-loss', {
+      enrich: false,
+      vectorDim: 64,
+      assertLease: () => { if (!leaseValid) throw new Error('project lease lost'); },
+    })).rejects.toThrow('project lease lost');
+
+    expect(chunksRepo.countPending(projectDir)).toBe(1);
+    expect(chunksRepo.countEmbedded(projectDir)).toBe(0);
+    const { openChunksTable } = await import('../../src/storage/lancedb.js');
+    const table = await openChunksTable(projectDir, 64);
+    expect(await table.countRows()).toBe(0);
   });
 });

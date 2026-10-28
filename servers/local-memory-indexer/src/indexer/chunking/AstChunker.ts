@@ -146,7 +146,7 @@ export class AstChunker {
 
   constructor(opts: { maxLines?: number; maxChars?: number } = {}) {
     this.maxLines = opts.maxLines ?? DEFAULT_CHUNK_MAX_LINES;
-    this.maxChars = opts.maxChars ?? DEFAULT_MAX_CHUNK_CHARS;
+    this.maxChars = Math.max(1, opts.maxChars ?? DEFAULT_MAX_CHUNK_CHARS);
   }
 
   async chunkFile(filePath: string): Promise<RawChunk[]> {
@@ -200,7 +200,7 @@ export class AstChunker {
       }
 
       const chunkLines = lines.slice(chunkStart, chunkEnd + 1);
-      const raw_text = chunkLines.join('\n').slice(0, this.maxChars);
+      const raw_text = chunkLines.join('\n');
 
       // Determine metadata from the first boundary line in this chunk
       let node_type = 'code_block';
@@ -234,13 +234,23 @@ export class AstChunker {
         }
       }
 
+      // Split by character offsets only after selecting the line range. This
+      // keeps every suffix, and lets fragments of one long source line retain
+      // the same source line number.
       if (raw_text.trim().length > 0) {
-        chunks.push({
-          start_line: chunkStart + 1,
-          end_line: chunkEnd + 1,
-          raw_text,
-          ast_metadata: { language, node_type, class_name, function_name, symbol_path },
-        });
+        let fragmentStartLine = chunkStart + 1;
+        for (let offset = 0; offset < raw_text.length; offset += this.maxChars) {
+          const endOffset = Math.min(offset + this.maxChars, raw_text.length);
+          const fragment = raw_text.slice(offset, endOffset);
+
+          chunks.push({
+            start_line: fragmentStartLine,
+            end_line: fragmentStartLine + countNewlines(fragment, 0, fragment.length - 1),
+            raw_text: fragment,
+            ast_metadata: { language, node_type, class_name, function_name, symbol_path },
+          });
+          fragmentStartLine += countNewlines(fragment, 0, fragment.length);
+        }
       }
 
       chunkStart = chunkEnd + 1;
@@ -248,4 +258,13 @@ export class AstChunker {
 
     return chunks;
   }
+}
+
+function countNewlines(text: string, start: number, end: number): number {
+  if (end <= start) return 0;
+  let count = 0;
+  for (let i = start; i < end; i++) {
+    if (text[i] === '\n') count++;
+  }
+  return count;
 }

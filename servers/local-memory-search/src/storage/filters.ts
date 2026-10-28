@@ -6,6 +6,11 @@ export function sqlLiteral(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
+/** Escape LIKE metacharacters when a filter value is intended literally. */
+export function escapeLikeLiteral(value: string): string {
+  return value.replace(/[!%_]/g, '!$&');
+}
+
 /** Parse an ISO 8601 datetime to epoch nanoseconds (matches the indexer's mtime_ns). */
 export function isoToEpochNs(iso: string): number | null {
   const ms = Date.parse(iso);
@@ -36,13 +41,13 @@ export function buildWherePredicate(
   if (filters?.file_extensions?.length) {
     const ors = filters.file_extensions.map((ext) => {
       const clean = ext.startsWith('.') ? ext : `.${ext}`;
-      return `file_path LIKE ${sqlLiteral(`%${clean}`)}`;
+      return `file_path LIKE ${sqlLiteral(`%${escapeLikeLiteral(clean)}`)} ESCAPE '!'`;
     });
     clauses.push(`(${ors.join(' OR ')})`);
   }
 
   if (filters?.path_prefix) {
-    clauses.push(`file_path LIKE ${sqlLiteral(`${filters.path_prefix}%`)}`);
+    clauses.push(`file_path LIKE ${sqlLiteral(`${escapeLikeLiteral(filters.path_prefix)}%`)} ESCAPE '!'`);
   }
 
   if (filters?.updated_after) {

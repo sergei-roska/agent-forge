@@ -273,4 +273,86 @@ describe('GraphRepo', () => {
 
     db.close();
   });
+
+  it('leaves an edge unresolved when the symbol name is ambiguous', () => {
+    const db = new Database(':memory:');
+    db.exec(`
+      CREATE TABLE graph_nodes (
+        node_id TEXT PRIMARY KEY, project_path TEXT NOT NULL, file_path TEXT NOT NULL,
+        symbol_name TEXT NOT NULL, symbol_type TEXT NOT NULL, symbol_path TEXT NOT NULL,
+        chunk_id TEXT, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL
+      );
+      CREATE TABLE graph_edges (
+        edge_id TEXT PRIMARY KEY, project_path TEXT NOT NULL, source_node_id TEXT NOT NULL,
+        target_node_name TEXT NOT NULL, target_node_id TEXT, relationship_type TEXT NOT NULL
+      );
+    `);
+    const repo = new GraphRepo(db);
+    repo.insertNodes([
+      { node_id: 'source', project_path: '/project', file_path: '/project/a.ts', symbol_name: 'source', symbol_type: 'function', symbol_path: 'source', chunk_id: null, start_line: 1, end_line: 2 },
+      { node_id: 'run-a', project_path: '/project', file_path: '/project/a.ts', symbol_name: 'run', symbol_type: 'method', symbol_path: 'A.run', chunk_id: null, start_line: 3, end_line: 4 },
+      { node_id: 'run-b', project_path: '/project', file_path: '/project/b.ts', symbol_name: 'run', symbol_type: 'method', symbol_path: 'B.run', chunk_id: null, start_line: 3, end_line: 4 },
+    ]);
+    repo.insertEdges([{
+      edge_id: 'ambiguous-edge', project_path: '/project', source_node_id: 'source',
+      target_node_name: 'run', target_node_id: null, relationship_type: 'calls',
+    }]);
+
+    repo.resolveEdges('/project');
+    const edge = db.prepare('SELECT target_node_id FROM graph_edges WHERE edge_id = ?').get('ambiguous-edge') as { target_node_id: string | null };
+    expect(edge.target_node_id).toBeNull();
+    db.close();
+  });
+
+  it('invalidates an automatic target when a replacement makes its symbol name ambiguous', () => {
+    const db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    db.exec(`
+      CREATE TABLE graph_nodes (
+        node_id TEXT PRIMARY KEY, project_path TEXT NOT NULL, file_path TEXT NOT NULL,
+        symbol_name TEXT NOT NULL, symbol_type TEXT NOT NULL, symbol_path TEXT NOT NULL,
+        chunk_id TEXT, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL
+      );
+      CREATE TABLE graph_edges (
+        edge_id TEXT PRIMARY KEY, project_path TEXT NOT NULL, source_node_id TEXT NOT NULL,
+        target_node_name TEXT NOT NULL, target_node_id TEXT, relationship_type TEXT NOT NULL,
+        FOREIGN KEY (source_node_id) REFERENCES graph_nodes (node_id) ON DELETE CASCADE,
+        FOREIGN KEY (target_node_id) REFERENCES graph_nodes (node_id) ON DELETE SET NULL
+      );
+    `);
+    const repo = new GraphRepo(db);
+    const source = {
+      node_id: 'caller', project_path: '/project', file_path: '/project/caller.ts',
+      symbol_name: 'caller', symbol_type: 'function', symbol_path: 'caller',
+      chunk_id: null, start_line: 1, end_line: 2,
+    };
+    const runA = {
+      node_id: 'run-a', project_path: '/project', file_path: '/project/a.ts',
+      symbol_name: 'run', symbol_type: 'function', symbol_path: 'run',
+      chunk_id: null, start_line: 1, end_line: 2,
+    };
+    const callerEdge = {
+      edge_id: 'caller-run', project_path: '/project', source_node_id: 'caller',
+      target_node_name: 'run', target_node_id: null, relationship_type: 'calls',
+    };
+
+    repo.replaceFileGraph('/project', '/project/caller.ts', [source], [callerEdge]);
+    repo.replaceFileGraph('/project', '/project/a.ts', [runA], []);
+    const resolved = () => db
+      .prepare('SELECT target_node_id FROM graph_edges WHERE edge_id = ?')
+      .get('caller-run') as { target_node_id: string | null };
+    expect(resolved().target_node_id).toBe('run-a');
+
+    repo.replaceFileGraph('/project', '/project/b.ts', [{
+      ...runA,
+      node_id: 'run-b',
+      file_path: '/project/b.ts',
+      symbol_path: 'run',
+    }], []);
+    expect(resolved().target_node_id).toBeNull();
+
+    repo.replaceFileGraph('/project', '/project/b.ts', [], []);
+    expect(resolved().target_node_id).toBe('run-a');
+    db.close();
+  });
 });

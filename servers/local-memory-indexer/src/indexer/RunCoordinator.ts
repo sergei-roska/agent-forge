@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { openDb } from '../storage/sqlite.js';
 import { openChunksTable } from '../storage/lancedb.js';
 import { IndexRunsRepo } from '../storage/repositories/IndexRunsRepo.js';
@@ -24,21 +26,23 @@ import {
 } from './embedding/backendGuard.js';
 import { OpenRouterEnricher } from './enrichment/OpenRouterEnricher.js';
 import type { EmbeddingBackend } from './embedding/EmbeddingBackend.js';
-import { IndexMetaRepo } from '../storage/repositories/IndexMetaRepo.js';
 import { IvfRebuild } from './optimization/IvfRebuild.js';
 import { ConcurrencyLock } from './ConcurrencyLock.js';
+import { reconcileIndex } from './IndexReconciler.js';
 import { getConfig } from '../config.js';
 import {
   SCHEMA_VERSION,
   DEFAULT_OPENROUTER_EMBED_MODEL,
   NOMINAL_VECTOR_DIMS,
+  LOCK_TTL_MS,
 } from '../constants.js';
 import type { StartIndexingInput, StartIndexingOutput } from '../contracts/startIndexing.schema.js';
 import type { PauseIndexingOutput } from '../contracts/pauseIndexing.schema.js';
 import type { ResumeIndexingOutput } from '../contracts/resumeIndexing.schema.js';
 import type { GetIndexingStatusOutput } from '../contracts/getIndexingStatus.schema.js';
-import { IndexerError, ErrorCode } from '../errors/codes.js';
+import { IndexerError, LeaseLostError, ErrorCode } from '../errors/codes.js';
 import { rootLogger } from '../observability/logger.js';
+import { projectDataRoot, resolveProjectIdentity } from '../storage/paths.js';
 
 // ── Priority mapping ──────────────────────────────────────────────────────────
 
@@ -63,6 +67,18 @@ function buildProgressBar(percent: number, width = 20): string {
 
 const coordinatorLog = rootLogger.child({ component: 'RunCoordinator' });
 
+function canonicalProjectPath(projectPath: string): string {
+  if (!path.isAbsolute(projectPath) || projectPath.includes('\0')) {
+    throw new IndexerError(ErrorCode.PATH_TRAVERSAL, 'project_path must be an absolute path without null bytes.');
+  }
+  const normalized = path.resolve(projectPath);
+  const withoutTrailingSlash = projectPath.replace(/\/+$/, '') || path.parse(projectPath).root;
+  if (normalized !== withoutTrailingSlash) {
+    throw new IndexerError(ErrorCode.PATH_TRAVERSAL, 'project_path contains a path traversal segment.');
+  }
+  return normalized;
+}
+
 /**
  * A backend that has been proven healthy before the run was reported as started.
  * Built once in start() and handed to the pipeline so the run never has to
@@ -79,6 +95,9 @@ interface BackendPreflight {
 
 export class RunCoordinator {
   private readonly lock = new ConcurrencyLock();
+  private readonly leaseHeartbeats = new Map<string, NodeJS.Timeout>();
+  private readonly lostLeases = new Set<string>();
+  private readonly pauseWaiters = new Map<string, Set<() => void>>();
   /** runId → active EmbedConsumer (for pause support) */
   private readonly activeConsumers = new Map<string, EmbedConsumer>();
   /** runId → projectPath (for getStatus without projectPath) */
@@ -89,87 +108,166 @@ export class RunCoordinator {
   // ── Public API ─────────────────────────────────────────────────────────────
 
   async start(opts: StartIndexingInput): Promise<StartIndexingOutput> {
-    const projectPath = opts.project_path;
-    const db = openDb(projectPath);
-
-    // Concurrency check
-    const lockResult = this.lock.tryAcquire(projectPath, db);
+    const projectPath = canonicalProjectPath(opts.project_path);
+    const storageProjectPath = resolveProjectIdentity(projectPath);
+    const phases = opts.phases ?? ['discovery', 'embedding'];
+    if (phases.length === 0) throw new IndexerError(ErrorCode.PROJECT_PATH_REQUIRED, 'At least one indexing phase is required.');
+    if (opts.batch_size !== undefined && (!Number.isInteger(opts.batch_size) || opts.batch_size <= 0)) {
+      throw new IndexerError(ErrorCode.PROJECT_PATH_REQUIRED, 'batch_size must be a positive integer.');
+    }
+    if (opts.max_file_size_kb !== undefined && (!Number.isInteger(opts.max_file_size_kb) || opts.max_file_size_kb <= 0)) {
+      throw new IndexerError(ErrorCode.PROJECT_PATH_REQUIRED, 'max_file_size_kb must be a positive integer.');
+    }
+    const runId = randomUUID();
+    const lockResult = this.lock.reserve(projectPath, runId);
     if (!lockResult.acquired) {
-      db.close();
       return {
         run_id:           lockResult.existing_run_id,
         status:           'already_running',
-        project_path:     projectPath,
+        project_path:     storageProjectPath,
         phases:           opts.phases ?? ['discovery', 'embedding'],
         message:          `Indexing already running (run_id: ${lockResult.existing_run_id}, age: ${lockResult.lock_age_seconds}s).`,
         lock_owner:       lockResult.existing_run_id,
         lock_age_seconds: lockResult.lock_age_seconds,
       };
     }
+    const heartbeat = setInterval(() => {
+      try {
+        if (!this.lock.heartbeat(projectPath, runId)) this.lostLeases.add(runId);
+      } catch (err) {
+        this.lostLeases.add(runId);
+        coordinatorLog.warn('project lease heartbeat failed', { run_id: runId, error: err instanceof Error ? err.message : String(err) });
+      }
+    }, Math.max(1000, Math.floor(LOCK_TTL_MS / 3)));
+    heartbeat.unref?.();
+    this.leaseHeartbeats.set(runId, heartbeat);
 
-    const phases = opts.phases ?? ['discovery', 'embedding'];
+    let db: ReturnType<typeof openDb> | undefined;
+    try {
+      this.assertLease(projectPath, runId);
+      db = openDb(storageProjectPath);
+      if (lockResult.stale_owner) {
+        this.assertLease(projectPath, runId);
+        new IndexRunsRepo(db).update(lockResult.stale_owner, { status: 'interrupted', updated_at: Date.now() });
+      }
+      const orphan = new IndexRunsRepo(db).getActiveRun(storageProjectPath);
+      if (orphan) {
+        this.assertLease(projectPath, runId);
+        new IndexRunsRepo(db).update(orphan.run_id, { status: 'interrupted', updated_at: Date.now() });
+      }
+      this.assertLease(projectPath, runId);
+      new IndexRunsRepo(db).create({
+        run_id: runId,
+        project_path: storageProjectPath,
+        phase: phases[0] ?? 'discovery',
+        status: 'running',
+        started_at: Date.now(),
+        updated_at: Date.now(),
+        schema_version: SCHEMA_VERSION,
+        options_json: JSON.stringify({ ...opts, project_path: storageProjectPath }),
+      });
+    } catch (error) {
+      try { db?.close(); } catch { /* database may not have opened */ }
+      clearInterval(heartbeat);
+      this.leaseHeartbeats.delete(runId);
+      this.lock.release(projectPath, runId);
+      this.lostLeases.delete(runId);
+      throw error;
+    }
+    const runDb = db;
 
     // ── Backend gate + preflight ─────────────────────────────────────────────
-    // Both happen before the run exists, so a rejected backend leaves no lock,
-    // no run row, and no half-started pipeline — and the caller learns why
-    // synchronously instead of discovering a paused run via get_indexing_status.
+    // The persistent lease and run row already exist, protecting this whole
+    // asynchronous preflight window from another coordinator process.
     let preflight: BackendPreflight | undefined;
 
     if (phases.includes('embedding')) {
       try {
         // Throws BACKEND_INDEX_MISMATCH when the backend disagrees with the index.
-        await gateBackendAgainstIndex(db, projectPath);
+        await gateBackendAgainstIndex(runDb, storageProjectPath);
+        this.assertLease(projectPath, runId);
 
         preflight = await this._preflightBackend(opts.batch_size);
+        this.assertLease(projectPath, runId);
         // Re-check with the probed model and dimension, which the pre-start gate
         // could only guess at. Catches a change within one provider before the
         // first write touches an already-populated incremental index.
-        await assertPreflightMatchesIndex(db, projectPath, {
+        await assertPreflightMatchesIndex(runDb, storageProjectPath, {
           backend:   preflight.name,
           model:     preflight.model,
           vectorDim: preflight.vectorDim,
         });
-        if (opts.enrich !== false) await this._preflightEnricher();
+        this.assertLease(projectPath, runId);
+        if (opts.enrich !== false) {
+          await this._preflightEnricher();
+          this.assertLease(projectPath, runId);
+        }
+        if (preflight) {
+          this.assertLease(projectPath, runId);
+          new IndexRunsRepo(runDb).update(runId, { backend_used: preflight.name, updated_at: Date.now() });
+        }
       } catch (e) {
-        db.close();
+        try {
+          try {
+            this.assertLease(projectPath, runId);
+            new IndexRunsRepo(runDb).update(runId, {
+              status: 'error', error: e instanceof Error ? e.message : String(e), updated_at: Date.now(),
+            });
+          } catch (persistErr) {
+            if (!(persistErr instanceof LeaseLostError)) throw persistErr;
+          }
+        } finally {
+          runDb.close();
+          clearInterval(heartbeat);
+          this.leaseHeartbeats.delete(runId);
+          this.lock.release(projectPath, runId);
+          this.lostLeases.delete(runId);
+        }
         throw e;
       }
     }
+    runDb.close();
 
-    const runId    = randomUUID();
-    const runsRepo = new IndexRunsRepo(db);
-    runsRepo.create({
-      run_id:               runId,
-      project_path:         projectPath,
-      phase:                phases[0] ?? 'discovery',
-      status:               'running',
-      started_at:           Date.now(),
-      updated_at:           Date.now(),
-      schema_version:       SCHEMA_VERSION,
-      ...(preflight ? { backend_used: preflight.name } : {}),
-    });
-    db.close();
-
-    this.lock.acquire(projectPath, runId);
-    this.runProjectIndex.set(runId, projectPath);
+    this.runProjectIndex.set(runId, storageProjectPath);
 
     // Fire-and-forget — tools return immediately
-    this._runPipeline(runId, projectPath, phases, opts, preflight).catch((err) => {
-      const db2 = openDb(projectPath);
-      new IndexRunsRepo(db2).update(runId, {
-        status:     'error',
-        error:      err instanceof Error ? err.message : String(err),
-        updated_at: Date.now(),
-      });
-      db2.close();
-      this.lock.release(projectPath);
+    this._runPipeline(runId, storageProjectPath, phases, opts, preflight).catch((err) => {
+      let db2: ReturnType<typeof openDb> | undefined;
+      try {
+        try {
+          this.assertLease(projectPath, runId);
+          db2 = openDb(storageProjectPath);
+          this.assertLease(projectPath, runId);
+          new IndexRunsRepo(db2).update(runId, {
+            status: 'error',
+            error: err instanceof Error ? err.message : String(err),
+            updated_at: Date.now(),
+          });
+        } catch (persistErr) {
+          if (!(persistErr instanceof LeaseLostError)) throw persistErr;
+        }
+      } catch (persistErr) {
+        if (!(persistErr instanceof LeaseLostError) && !this.lostLeases.has(runId)) {
+          coordinatorLog.error('failed to persist pipeline error', { run_id: runId, error: persistErr instanceof Error ? persistErr.message : String(persistErr) });
+        }
+      } finally {
+        db2?.close();
+      }
+    }).finally(() => {
+      this.lock.release(projectPath, runId);
+      const leaseTimer = this.leaseHeartbeats.get(runId);
+      if (leaseTimer) clearInterval(leaseTimer);
+      this.leaseHeartbeats.delete(runId);
       this.activeConsumers.delete(runId);
+      this.resolvePauseWaiter(runId);
+      // Keep ownership-loss evidence alive until all pipeline error handling is drained.
+      this.lostLeases.delete(runId);
     });
 
     return {
       run_id:       runId,
       status:       'started',
-      project_path: projectPath,
+      project_path: storageProjectPath,
       phases,
       ...(preflight ? { backend: preflight.name, embed_model: preflight.model } : {}),
       message:      preflight
@@ -219,17 +317,27 @@ export class RunCoordinator {
     }
 
     if (!consumer) {
-      if (run.status === 'running' && run.phase === 'embedding') {
+      if (run.status === 'running') {
         const pauseDb = openDb(projectPath);
-        new IndexRunsRepo(pauseDb).update(runId, { status: 'paused', updated_at: Date.now() });
+        new IndexRunsRepo(pauseDb).update(runId, { pause_requested: 1, updated_at: Date.now() });
         pauseDb.close();
+        await new Promise<void>((resolve) => {
+          const waiters = this.pauseWaiters.get(runId) ?? new Set<() => void>();
+          waiters.add(resolve);
+          this.pauseWaiters.set(runId, waiters);
+        });
       }
+      const finalDb = openDb(projectPath);
+      const finalRun = new IndexRunsRepo(finalDb).getById(runId);
+      finalDb.close();
       return {
         run_id: runId,
-        status: run.status === 'paused' ? 'already_paused' : 'paused',
+        status: finalRun?.status === 'paused' ? 'paused' : 'not_found',
         chunks_embedded_so_far: embedded,
         chunks_remaining: pending,
-        message: 'Run marked paused. Resume with start_indexing or resume_indexing.',
+        message: finalRun?.status === 'paused'
+          ? 'Run paused at the current phase boundary. Resume with resume_indexing.'
+          : 'Run ended before it could pause.',
       };
     }
 
@@ -244,15 +352,17 @@ export class RunCoordinator {
 
     return {
       run_id:                 runId,
-      status:                 'paused',
+      status:                 updated?.status === 'paused' ? 'paused' : 'not_found',
       chunks_embedded_so_far: embeddedNow,
       chunks_remaining:       pendingNow,
-      message:                'Embedding paused after current batch. Resume with start_indexing or resume_indexing.',
+      message:                updated?.status === 'paused' ? 'Embedding paused after current batch. Resume with resume_indexing.' : 'Run ended before pause completed.',
     };
   }
 
   async resume(runId: string, projectPath?: string): Promise<ResumeIndexingOutput> {
-    let resolvedProject = projectPath ?? this.runProjectIndex.get(runId) ?? getConfig().defaultProjectPath;
+    let resolvedProject = resolveProjectIdentity(
+      projectPath ?? this.runProjectIndex.get(runId) ?? getConfig().defaultProjectPath,
+    );
 
     const db = openDb(resolvedProject);
     let run = new IndexRunsRepo(db).getById(runId);
@@ -269,6 +379,7 @@ export class RunCoordinator {
       throw new IndexerError(ErrorCode.RUN_NOT_FOUND, `No run found for run_id: ${runId} in ${resolvedProject}`);
     }
 
+    // Use the persisted identity so subsequent queue queries match stored rows.
     resolvedProject = run.project_path;
 
     const db2 = openDb(resolvedProject);
@@ -285,22 +396,21 @@ export class RunCoordinator {
       };
     }
 
-    // Resume must continue in the index's own vector space, so the backend comes
-    // from recorded provenance rather than being re-decided. Confirmation is
-    // implied: the user already approved this backend when the run was started.
-    const metaDb = openDb(resolvedProject);
-    const recorded = new IndexMetaRepo(metaDb).get(resolvedProject)?.embed_backend;
-    metaDb.close();
-
+    let savedOptions: Partial<StartIndexingInput> = {};
+    if (run.options_json) {
+      try { savedOptions = JSON.parse(run.options_json) as Partial<StartIndexingInput>; }
+      catch { /* older or malformed rows use the safe defaults below */ }
+    }
+    const originalPhases = savedOptions.phases ?? ['discovery', 'embedding'];
+    const resumePhases = originalPhases.includes('embedding') ? ['embedding'] : ['discovery'];
     const startResult = await this.start({
+      ...savedOptions,
       project_path: resolvedProject,
-      phases: ['embedding'],
-      force: false,
-      max_file_size_kb: 512,
-      batch_size: 100,
-      enrich: true,
-      priority: 'background',
-    });
+      phases: resumePhases,
+      force: savedOptions.force ?? false,
+      max_file_size_kb: savedOptions.max_file_size_kb ?? 512,
+      priority: savedOptions.priority ?? 'background',
+    } as StartIndexingInput);
 
     if (startResult.status === 'already_running') {
       return {
@@ -321,13 +431,68 @@ export class RunCoordinator {
     };
   }
 
+  async deleteProjectIndex(projectPath: string): Promise<{ status: 'deleted' | 'not_found'; root: string }> {
+    const ownerId = `delete:${randomUUID()}`;
+    const lockResult = this.lock.reserve(projectPath, ownerId);
+    if (!lockResult.acquired) {
+      throw new IndexerError(ErrorCode.CONCURRENT_INDEXING_REJECTED,
+        `Cannot delete index while run ${lockResult.existing_run_id} owns the project lease.`);
+    }
+    try {
+      const projectRoot = projectDataRoot(projectPath);
+      // No per-project handles are opened here; the global lease stays present
+      // while the project directory is removed, so a new start cannot race it.
+      if (fs.existsSync(projectRoot)) {
+        fs.rmSync(projectRoot, { recursive: true, force: true });
+        return { status: 'deleted', root: projectRoot };
+      }
+      return { status: 'not_found', root: projectRoot };
+    } finally {
+      this.lock.release(projectPath, ownerId);
+    }
+  }
+
+  private pauseRequested(runId: string, runsRepo: IndexRunsRepo): boolean {
+    return Boolean(runsRepo.getById(runId)?.pause_requested);
+  }
+
+  private resolvePauseWaiter(runId: string): void {
+    const waiters = this.pauseWaiters.get(runId);
+    if (!waiters) return;
+    this.pauseWaiters.delete(runId);
+    for (const resolve of waiters) resolve();
+  }
+
+  private assertLease(projectPath: string, runId: string): void {
+    if (this.lostLeases.has(runId)) {
+      throw new LeaseLostError(`Project lease for run ${runId} was lost; stopping this pipeline before further writes.`, {
+        run_id: runId,
+      });
+    }
+    let owned = false;
+    try {
+      owned = this.lock.heartbeat(projectPath, runId);
+    } catch (err) {
+      coordinatorLog.warn('project lease check failed', {
+        run_id: runId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    if (!owned) {
+      this.lostLeases.add(runId);
+      throw new LeaseLostError(`Project lease for run ${runId} was lost; stopping this pipeline before further writes.`, {
+        run_id: runId,
+      });
+    }
+  }
+
   async getStatus(runId?: string, projectPath?: string): Promise<GetIndexingStatusOutput> {
     // Resolve projectPath from in-memory index or from SQLite
-    let resolvedProject = projectPath;
+    let resolvedProject = projectPath ? resolveProjectIdentity(projectPath) : undefined;
     let resolvedRunId   = runId;
 
     if (runId) {
-      resolvedProject = this.runProjectIndex.get(runId) ?? projectPath;
+      resolvedProject = this.runProjectIndex.get(runId) ?? resolvedProject;
     }
 
     if (!resolvedProject && !runId) {
@@ -351,6 +516,8 @@ export class RunCoordinator {
       db.close();
       throw new IndexerError(ErrorCode.RUN_NOT_FOUND, `No run found for ${resolvedRunId ?? resolvedProject}`);
     }
+
+    resolvedProject = run.project_path;
 
     resolvedRunId = run.run_id;
 
@@ -517,17 +684,20 @@ export class RunCoordinator {
     opts:        StartIndexingInput,
     preflight?:  BackendPreflight,
   ): Promise<void> {
+    this.assertLease(projectPath, runId);
     const db        = openDb(projectPath);
     const runsRepo  = new IndexRunsRepo(db);
     const priority  = PRIORITY_MAP[opts.priority ?? 'background'] ?? 1;
     const log       = rootLogger.child({ run_id: runId });
     const cfg       = getConfig();
+    const assertLease = () => this.assertLease(projectPath, runId);
 
     log.info('pipeline started', { project_path: projectPath, phases });
 
     try {
       // ── Phase 1: Discovery ───────────────────────────────────────────────
       if (phases.includes('discovery')) {
+        assertLease();
         const t0 = Date.now();
         runsRepo.update(runId, { phase: 'discovery', status: 'running', updated_at: t0 });
         log.info('phase discovery started', { phase: 'discovery' });
@@ -538,12 +708,18 @@ export class RunCoordinator {
           excludeGlobs:  opts.exclude_globs,
           workerCount:   cfg.scanWorkers,
         });
+        assertLease();
 
         runsRepo.update(runId, { files_discovered: files.length, updated_at: Date.now() });
         log.info('scan complete', { phase: 'discovery', files_discovered: files.length });
 
         const differ  = new FingerprintDiffer(db, projectPath, cfg.hashConcurrency);
-        const diffs   = await differ.diff(files, opts.force ?? false);
+        const diffs   = await differ.diff(files, opts.force ?? false, {
+          includeGlobs: opts.include_globs,
+          excludeGlobs: opts.exclude_globs,
+          maxFileSizeKb: opts.max_file_size_kb,
+        }, assertLease);
+        assertLease();
         const pending = diffs.filter((d) => d.status !== 'up_to_date').length;
         const upToDate = diffs.length - pending;
 
@@ -551,7 +727,10 @@ export class RunCoordinator {
         log.info('fingerprint diff complete', { phase: 'discovery', pending_parse: pending, up_to_date: upToDate });
 
         const dispatcher    = new ChunkerDispatcher(db, projectPath);
-        const dispatchStats = await dispatcher.dispatch(runId, priority);
+        const dispatchStats = await dispatcher.dispatch(runId, priority, assertLease);
+        assertLease();
+        await reconcileIndex(projectPath, db, assertLease);
+        assertLease();
 
         runsRepo.update(runId, { chunks_created: dispatchStats.chunks_created, updated_at: Date.now() });
         log.info('chunking complete', {
@@ -562,10 +741,22 @@ export class RunCoordinator {
           chunks_created: dispatchStats.chunks_created,
           warning_count:  dispatchStats.warnings.length,
         });
+
+        if (this.pauseRequested(runId, runsRepo)) {
+          runsRepo.update(runId, { status: 'paused', pause_requested: 0, updated_at: Date.now() });
+          this.resolvePauseWaiter(runId);
+          return;
+        }
       }
 
       // ── Phase 2: Embedding ───────────────────────────────────────────────
       if (phases.includes('embedding')) {
+        assertLease();
+        if (this.pauseRequested(runId, runsRepo)) {
+          runsRepo.update(runId, { status: 'paused', pause_requested: 0, updated_at: Date.now() });
+          this.resolvePauseWaiter(runId);
+          return;
+        }
         const t0 = Date.now();
         runsRepo.update(runId, { phase: 'embedding', updated_at: t0 });
 
@@ -578,6 +769,7 @@ export class RunCoordinator {
         // resolve a backend of its own, or a run could change vector space midway.
         const consumer = new EmbedConsumer(db, projectPath, preflight?.backend);
         this.activeConsumers.set(runId, consumer);
+        if (this.pauseRequested(runId, runsRepo)) consumer.requestPause();
 
         const consumerStats = await consumer.run(runId, {
           backend:   preflight?.name ?? 'openrouter',
@@ -585,13 +777,17 @@ export class RunCoordinator {
           vectorDim: preflight?.vectorDim,
           batchSize: opts.batch_size,
           enrich:    opts.enrich ?? true,
+          assertLease,
         });
+        assertLease();
 
         runsRepo.update(runId, {
           backend_used:    consumerStats.backend_used,
           chunks_embedded: consumerStats.chunks_embedded,
           updated_at:      Date.now(),
         });
+        await reconcileIndex(projectPath, db, assertLease);
+        assertLease();
 
         const embeddingDuration = Date.now() - t0;
         log.info('embedding complete', {
@@ -612,10 +808,19 @@ export class RunCoordinator {
           try {
             // Reuse the run's own dimension — re-resolving a backend here would
             // reintroduce the very substitution the preflight exists to prevent.
-            const vectorDim = preflight?.vectorDim ?? (await probeVectorDim(await createEmbeddingBackend({ backend: preflight?.name })));
-            const table     = await openChunksTable(projectPath, vectorDim);
+            let vectorDim = preflight?.vectorDim;
+            if (vectorDim === undefined) {
+              const backend = await createEmbeddingBackend({ backend: preflight?.name });
+              assertLease();
+              vectorDim = await probeVectorDim(backend);
+              assertLease();
+            }
+            assertLease();
+            const table = await openChunksTable(projectPath, vectorDim, assertLease);
+            assertLease();
             const rebuilder = new IvfRebuild(db, projectPath);
-            const rebuildResult = await rebuilder.maybeRebuild(table, vectorDim);
+            const rebuildResult = await rebuilder.maybeRebuild(table, vectorDim, assertLease);
+            assertLease();
             if (rebuildResult.triggered) {
               log.info('ivf-pq rebuild complete', {
                 phase:           'ivf_rebuild',
@@ -628,6 +833,7 @@ export class RunCoordinator {
               log.debug('ivf-pq rebuild skipped', { phase: 'ivf_rebuild', reason: rebuildResult.reason });
             }
           } catch (ivfErr) {
+            if (ivfErr instanceof LeaseLostError) throw ivfErr;
             log.warn('ivf-pq rebuild failed (non-fatal)', {
               phase: 'ivf_rebuild',
               msg:   ivfErr instanceof Error ? ivfErr.message : String(ivfErr),
@@ -635,20 +841,24 @@ export class RunCoordinator {
           }
         }
 
-        const embeddingFinalStatus =
-          consumerStats.interrupted ? 'interrupted'
-          : consumerStats.paused    ? 'paused'
-          :                           'completed';
-        runsRepo.update(runId, { status: embeddingFinalStatus, updated_at: Date.now() });
+        assertLease();
+        runsRepo.update(runId, {
+          status: consumerStats.final_status,
+          pause_requested: 0,
+          ...(consumerStats.remaining_errors > 0 ? { error: `${consumerStats.remaining_errors} chunks remain in error state.` } : {}),
+          updated_at: Date.now(),
+        });
+        this.resolvePauseWaiter(runId);
       }
 
       // Phase 1-only run completes here
       if (!phases.includes('embedding')) {
+        assertLease();
         runsRepo.update(runId, { status: 'completed', updated_at: Date.now() });
       }
     } finally {
       db.close();
-      this.lock.release(projectPath);
+      this.resolvePauseWaiter(runId);
       this.activeConsumers.delete(runId);
     }
   }

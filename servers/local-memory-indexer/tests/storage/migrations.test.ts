@@ -35,6 +35,15 @@ describe('SQLite migrations', () => {
     db.close();
   });
 
+  it('stores original run options and a persisted pause request', () => {
+    const db = freshDb(tmpDir());
+    const cols = (db.prepare(`PRAGMA table_info(index_runs)`).all() as { name: string }[]).map((r) => r.name);
+
+    expect(cols).toContain('options_json');
+    expect(cols).toContain('pause_requested');
+    db.close();
+  });
+
   it('index_meta records the backend provenance of the index', () => {
     const db = freshDb(tmpDir());
     const cols = (db.prepare(`PRAGMA table_info(index_meta)`).all() as { name: string }[]).map((r) => r.name);

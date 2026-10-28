@@ -2,7 +2,7 @@
   "id": "local-memory-indexer",
   "name": "Local Memory Indexer",
   "description": "Write-only local memory producer: discover/chunk/embed project files into project-scoped LanceDB with SQLite checkpoints (async discovery+embedding). Use when index is missing/stale/corrupt or user asks to (re)index. NOT for searching code (-> local-memory-search), NOT for executing project code, NOT cross-project global indexes.",
-  "version": "0.1.0",
+  "version": "0.1.20",
   "capabilities": {
     "tools": true
   },
@@ -13,8 +13,8 @@
   ],
   "prohibitions": [
     "Must never execute project code during indexing.",
-    "Must never read or write outside the requested project root.",
+    "Project source reads must stay within the requested project root; index writes must stay within that project's directory under the configured data root.",
     "Must never build a cross-project global index.",
-    "Must never delete LanceDB records without an explicit delete_project_index call."
+    "May remove obsolete records scoped to the requested project during authorized indexing or doctor repair; whole-project index deletion requires an explicit delete_project_index call."
   ]
 }

@@ -15,12 +15,12 @@ import { lanceDbDir } from './paths.js';
 import { IndexerError, ErrorCode } from '../errors/codes.js';
 
 /**
- * Last-resort vector dimension, matching the default backend (gemini-embedding-2 → 3072;
- * qwen3-embedding:4b would be 2560). Always resolved at runtime via probeVectorDim()
- * before the first LanceDB write, so this only applies to a bare openChunksTable() call.
+ * Last-resort vector dimension, matching the default OpenRouter backend.
+ * Always resolved at runtime via probeVectorDim() before the first LanceDB write,
+ * so this only applies to a bare openChunksTable() call.
  * Override with env var VECTOR_DIM if needed.
  */
-export const DEFAULT_VECTOR_DIM = Number(process.env['VECTOR_DIM'] ?? 3072);
+export const DEFAULT_VECTOR_DIM = Number(process.env['VECTOR_DIM'] ?? 4096);
 
 export const CHUNKS_TABLE = 'chunks';
 
@@ -53,20 +53,54 @@ export function buildChunksSchema(vectorDim: number): Schema {
 export async function openChunksTable(
   projectPath: string,
   vectorDim: number = DEFAULT_VECTOR_DIM,
+  assertLease?: () => void,
 ): Promise<lancedb.Table> {
   const dir = lanceDbDir(projectPath);
+  assertLease?.();
   fs.mkdirSync(dir, { recursive: true });
 
   const conn = await lancedb.connect(dir);
+  assertLease?.();
   const tableNames = await conn.tableNames();
+  assertLease?.();
 
   if (tableNames.includes(CHUNKS_TABLE)) {
     const tbl = await conn.openTable(CHUNKS_TABLE);
+    assertLease?.();
+    const actualDim = await readVectorDimension(tbl);
+    assertLease?.();
+    if (actualDim === undefined || actualDim !== vectorDim) {
+      throw new IndexerError(
+        ErrorCode.SCHEMA_MISMATCH,
+        `LanceDB vector dimension ${actualDim} does not match requested dimension ${vectorDim}.`,
+        { actual_vector_dim: actualDim, requested_vector_dim: vectorDim },
+      );
+    }
     await guardSchemaVersion(tbl, projectPath);
+    assertLease?.();
     return tbl;
   }
 
-  return conn.createEmptyTable(CHUNKS_TABLE, buildChunksSchema(vectorDim), { existOk: true });
+  assertLease?.();
+  const table = await conn.createEmptyTable(CHUNKS_TABLE, buildChunksSchema(vectorDim), { existOk: true });
+  assertLease?.();
+  return table;
+}
+
+/** Open an existing chunks table without creating storage or checking row versions. */
+export async function openExistingChunksTable(projectPath: string): Promise<lancedb.Table | null> {
+  const dir = lanceDbDir(projectPath);
+  if (!fs.existsSync(dir)) return null;
+  const conn = await lancedb.connect(dir);
+  const tableNames = await conn.tableNames();
+  return tableNames.includes(CHUNKS_TABLE) ? await conn.openTable(CHUNKS_TABLE) : null;
+}
+
+async function readVectorDimension(tbl: lancedb.Table): Promise<number | undefined> {
+  const schema = await tbl.schema();
+  const vectorField = schema.fields.find((f) => f.name === 'vector');
+  const listSize = (vectorField?.type as { listSize?: number } | undefined)?.listSize;
+  return typeof listSize === 'number' ? listSize : undefined;
 }
 
 export interface ExistingChunksTableInfo {

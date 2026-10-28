@@ -3,6 +3,8 @@ import { Index } from '@lancedb/lancedb';
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
+import { projectDataRootAt } from '../src/storage/paths.js';
+export { slugify } from '../src/storage/paths.js';
 
 export const VECTOR_DIM = 8;
 
@@ -26,7 +28,7 @@ export async function seedLanceDb(
   chunks: SeedChunk[],
   withFts = true,
 ): Promise<void> {
-  const dir = path.join(dataRoot, slugify(projectPath), 'lancedb');
+  const dir = path.join(projectDataRootAt(dataRoot, projectPath), 'lancedb');
   fs.mkdirSync(dir, { recursive: true });
   const conn = await lancedb.connect(dir);
 
@@ -67,7 +69,7 @@ export function seedSqlite(
   chunks: SeedChunk[],
   vectorCount?: number,
 ): void {
-  const projDir = path.join(dataRoot, slugify(projectPath));
+  const projDir = projectDataRootAt(dataRoot, projectPath);
   fs.mkdirSync(projDir, { recursive: true });
   const db = new Database(path.join(projDir, 'state.db'));
   db.exec(`
@@ -118,14 +120,4 @@ export function seedSqlite(
      VALUES (?, 'ollama', 'qwen3-embedding:4b', ?, ?, ?)`,
   ).run(projectPath, VECTOR_DIM, now, now);
   db.close();
-}
-
-// Must match src/storage/paths.ts slugify byte-for-byte.
-export function slugify(projectPath: string): string {
-  return projectPath
-    .replace(/^\/+/, '')
-    .replace(/[^a-zA-Z0-9._-]/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, 128);
 }

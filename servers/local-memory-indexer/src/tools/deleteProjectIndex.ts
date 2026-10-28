@@ -3,10 +3,9 @@ import { ok, err } from '../mcp/envelope.js';
 import { ErrorCode } from '../errors/codes.js';
 import { deleteProjectIndexInputShape, DeleteProjectIndexInputSchema } from '../contracts/deleteProjectIndex.schema.js';
 import { validateProjectPath } from './validatePath.js';
-import { projectDataRoot, slugify } from '../storage/paths.js';
-import fs from 'node:fs';
+import type { RunCoordinator } from '../indexer/RunCoordinator.js';
 
-export function makeDeleteProjectIndexTool(): ToolDefinition {
+export function makeDeleteProjectIndexTool(coordinator: RunCoordinator): ToolDefinition {
   return {
     name: 'delete_project_index',
     description:
@@ -23,27 +22,24 @@ export function makeDeleteProjectIndexTool(): ToolDefinition {
       const pathErr = validateProjectPath(project_path);
       if (pathErr) return pathErr;
 
-      const slug = slugify(project_path);
-      if (!slug) {
-        return err(ErrorCode.PROJECT_PATH_REQUIRED, 'Invalid project path: resolves to empty slug.');
-      }
-
       try {
-        const root = projectDataRoot(project_path);
-        
-        if (fs.existsSync(root)) {
-          fs.rmSync(root, { recursive: true, force: true });
+        const result = await coordinator.deleteProjectIndex(project_path);
+        if (result.status === 'deleted') {
           return ok(
-            `Successfully deleted project index data at ${root}. You can now start indexing with force=true.`,
+            `Successfully deleted project index data at ${result.root}. You can now start indexing with force=true.`,
             { status: 'deleted', project_path }
           );
         } else {
           return ok(
-            `No project index data found at ${root}.`,
+            `No project index data found at ${result.root}.`,
             { status: 'not_found', project_path }
           );
         }
       } catch (e) {
+        if (e instanceof Error && 'code' in e) {
+          const code = String((e as { code: unknown }).code);
+          if (code === ErrorCode.CONCURRENT_INDEXING_REJECTED) return err(code, e.message);
+        }
         return err('INTERNAL_ERROR', e instanceof Error ? e.message : String(e));
       }
     },

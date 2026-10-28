@@ -64,6 +64,19 @@ export function buildSearchResponse(opts: BuildResponseOptions): McpResponseEnve
     );
   }
 
+  if (page.length === 0) {
+    return ok(
+      `No results on this page (${all.length} total matches).`,
+      { results: [] },
+      {
+        warnings: outcome.stats.warnings.length ? outcome.stats.warnings : undefined,
+        strategy_weights: opts.includeStrategy ? strategy : undefined,
+        pagination: { limit, offset, total_returned: 0, has_more: false, gap_cutoff_applied: outcome.stats.gap_cutoff_applied },
+        source_of_truth: sourceOfTruth,
+      },
+    );
+  }
+
   const records = page.map((r) => {
     const full = toFullRecord(r, opts.maxChars, opts.truncateStrategy ?? 'middle');
     return projectRecord(full, opts.fields, opts.excludeFields);

@@ -180,6 +180,39 @@ export class ChunksQueueRepo {
     return row.n;
   }
 
+  getStale(projectPath: string, limit = 500): ChunkQueueRow[] {
+    return this.db
+      .prepare(
+        `SELECT * FROM chunks_queue
+         WHERE project_path = ? AND embedding_status = 'stale'
+         ORDER BY updated_at ASC LIMIT ?`,
+      )
+      .all(projectPath, limit) as ChunkQueueRow[];
+  }
+
+  getReconciliableStale(projectPath: string, limit = 500): ChunkQueueRow[] {
+    return this.db
+      .prepare(
+        `SELECT q.* FROM chunks_queue q
+         LEFT JOIN file_fingerprints fp
+           ON fp.project_path = q.project_path AND fp.file_path = q.file_path
+         WHERE q.project_path = ? AND q.embedding_status = 'stale'
+           AND (fp.file_path IS NULL OR fp.status IN ('parsed', 'up_to_date', 'deleted'))
+         ORDER BY q.updated_at ASC LIMIT ?`,
+      )
+      .all(projectPath, limit) as ChunkQueueRow[];
+  }
+
+  deleteByChunkIds(projectPath: string, chunkIds: string[]): void {
+    if (chunkIds.length === 0) return;
+    const placeholders = chunkIds.map(() => '?').join(', ');
+    withImmediate(this.db, () => {
+      this.db
+        .prepare(`DELETE FROM chunks_queue WHERE project_path = ? AND chunk_id IN (${placeholders})`)
+        .run(projectPath, ...chunkIds);
+    });
+  }
+
   getEmbeddedIds(projectPath: string, limit = 500): string[] {
     const rows = this.db
       .prepare(

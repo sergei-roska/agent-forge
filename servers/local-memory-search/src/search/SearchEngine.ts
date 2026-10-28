@@ -1,6 +1,6 @@
 import { LanceReader, type RawHit } from '../storage/LanceReader.js';
 import { SqliteReader } from '../storage/SqliteReader.js';
-import { buildWherePredicate } from '../storage/filters.js';
+import { buildWherePredicate, sqlLiteral } from '../storage/filters.js';
 import { QueryEmbedder, type EmbedderBackend } from '../embedding/QueryEmbedder.js';
 import {
   resolveEmbedRequirement,
@@ -57,7 +57,7 @@ export interface QueryEmbedderLike {
     query: string,
     requirement?: EmbedRequirement,
   ): Promise<{ vector: number[]; backend: EmbedderBackend }>;
-  probe(): Promise<{ available: boolean; backend?: EmbedderBackend }>;
+  probe(requirement?: EmbedRequirement): Promise<{ available: boolean; backend?: EmbedderBackend; model?: string; vector_dim?: number; error?: string }>;
 }
 
 export class SearchEngine {
@@ -70,27 +70,42 @@ export class SearchEngine {
     this.embedder = embedder ?? new QueryEmbedder();
   }
 
-  async lance(projectPath: string): Promise<LanceReader | null> {
-    if (!this.lanceCache.has(projectPath)) {
-      const reader = await LanceReader.open(projectPath);
+  async lance(projectPath: string, fresh = false): Promise<LanceReader | null> {
+    let reader = this.lanceCache.get(projectPath) ?? null;
+    if (fresh || (reader && !reader.isCurrent(projectPath))) {
+      this.cache.clearProject(projectPath);
+      this.lanceCache.delete(projectPath);
+      reader = null;
+    }
+    if (!reader) {
+      reader = await LanceReader.open(projectPath);
       if (reader) this.lanceCache.set(projectPath, reader);
-      return reader;
     }
-    const reader = this.lanceCache.get(projectPath) ?? null;
-    if (reader) {
-      await reader.refresh();
-    }
+    if (reader) await reader.refresh();
     return reader;
   }
 
   /** Open (and memoize) a read-only SQLite handle for the project. */
-  sqlite(projectPath: string): SqliteReader | null {
+  sqlite(projectPath: string, fresh = false): SqliteReader | null {
+    if (fresh) {
+      this.sqliteCache.get(projectPath)?.close();
+      this.sqliteCache.delete(projectPath);
+    }
     if (!this.sqliteCache.has(projectPath)) {
       const reader = SqliteReader.open(projectPath);
       if (reader) this.sqliteCache.set(projectPath, reader);
       return reader;
     }
-    return this.sqliteCache.get(projectPath) ?? null;
+    const reader = this.sqliteCache.get(projectPath) ?? null;
+    if (reader && !reader.isCurrent(projectPath)) {
+      this.cache.clearProject(projectPath);
+      reader.close();
+      this.sqliteCache.delete(projectPath);
+      const replacement = SqliteReader.open(projectPath);
+      if (replacement) this.sqliteCache.set(projectPath, replacement);
+      return replacement;
+    }
+    return reader;
   }
 
   getEmbedder(): QueryEmbedderLike {
@@ -108,7 +123,56 @@ export class SearchEngine {
     const topK = params.topK ?? DEFAULT_TOP_K_CANDIDATES;
     const log = rootLogger.child({ tool: 'retrieve', project_path: params.projectPath });
 
-    // Cache lookup (Spec 08.2 §3.2) — deterministic pagination within 60s.
+    const where = buildWherePredicate(params.projectPath, params.filters);
+    const normalized = normalizeQuery(params.query);
+    const warnings: string[] = [];
+    let cacheAllowed = !params.cacheBust;
+    if (params.cacheBust) this.cache.clearProject(params.projectPath);
+
+    let lance: LanceReader | null = null;
+    try {
+      lance = await this.lance(params.projectPath, params.cacheBust);
+    } catch {
+      warnings.push('lancedb_refresh_failed: using SQLite fallback.');
+      this.lanceCache.delete(params.projectPath);
+      cacheAllowed = false;
+    }
+    const sqlite = this.sqlite(params.projectPath, params.cacheBust);
+
+    let sqliteRevision = 'missing';
+    let sqliteStats: ReturnType<SqliteReader['stats']> | null = null;
+    if (sqlite) {
+      try {
+        sqliteRevision = sqlite.revisionToken();
+      } catch {
+        warnings.push('sqlite_revision_unavailable: result cache bypassed.');
+        cacheAllowed = false;
+      }
+      try {
+        sqliteStats = sqlite.stats(params.projectPath);
+      } catch {
+        warnings.push('sqlite_stats_failed: index freshness metadata is unavailable.');
+      }
+    }
+
+    let lanceRevision = 'missing';
+    let lanceCount: number | undefined;
+    if (lance) {
+      try {
+        lanceRevision = await lance.revision();
+        // Count before serving cached empty outcomes, and route count failures
+        // through the same SQLite degradation path as other storage failures.
+        lanceCount = await lance.count(where);
+      } catch {
+        warnings.push('lancedb_read_failed: using SQLite fallback.');
+        this.lanceCache.delete(params.projectPath);
+        lance = null;
+        cacheAllowed = false;
+      }
+    }
+
+    // Keep deterministic pagination cached for a stable index within the TTL,
+    // while storage replacement and revision changes produce a new cache key.
     const cacheKey = ResultCache.key({
       projectPath: params.projectPath,
       query: params.query,
@@ -119,26 +183,18 @@ export class SearchEngine {
       rrfK: params.rrfK,
       recencyWeight: params.recencyWeight,
       gapThreshold: params.gapThreshold,
+      sqliteRevision,
+      lanceRevision,
     });
-    if (!params.cacheBust) {
+    if (cacheAllowed) {
       const cached = this.cache.get(cacheKey);
       if (cached) return cached;
     }
 
-    const where = buildWherePredicate(params.projectPath, params.filters);
-    const normalized = normalizeQuery(params.query);
-    const warnings: string[] = [];
-
-    const lance = await this.lance(params.projectPath);
-    const sqlite = this.sqlite(params.projectPath);
-
-    let vectorCount = 0;
-    if (sqlite) {
-      const stats = sqlite.stats(params.projectPath);
-      vectorCount = stats.vector_count;
-      if (stats.pending_chunks > 0) {
+    if (sqliteStats) {
+      if (sqliteStats.pending_chunks > 0) {
         warnings.push(
-          `EMBEDDING_IN_PROGRESS: ${stats.pending_chunks} chunk(s) pending embedding. ` +
+          `EMBEDDING_IN_PROGRESS: ${sqliteStats.pending_chunks} chunk(s) pending embedding. ` +
             'Keyword/hybrid search operates in partial mode; results will improve as embedding continues.',
         );
       }
@@ -149,7 +205,7 @@ export class SearchEngine {
       // §5.4 INDEX_UNAVAILABLE — SQLite keyword fallback.
       outcome = this.sqliteFallback(sqlite, params, normalized.terms, warnings, topK);
     } else {
-      outcome = await this.lanceRetrieve(lance, sqlite, params, normalized, where, warnings, topK, vectorCount);
+      outcome = await this.lanceRetrieve(lance, sqlite, params, normalized, where, warnings, topK, lanceCount);
     }
 
     log.info('retrieve complete', {
@@ -158,7 +214,7 @@ export class SearchEngine {
       warnings_count: outcome.stats.warnings.length,
     });
 
-    this.cache.set(cacheKey, outcome);
+    if (cacheAllowed) this.cache.set(cacheKey, outcome, Date.now(), params.projectPath);
     return outcome;
   }
 
@@ -169,8 +225,9 @@ export class SearchEngine {
     terms: string[],
     warnings: string[],
     topK: number,
+    warnUnavailable = true,
   ): RetrieveOutcome {
-    warnings.push(Warn.lancedbConnectFailed);
+    if (warnUnavailable) warnings.push(Warn.lancedbConnectFailed);
     if (!sqlite) {
       return {
         results: [],
@@ -181,7 +238,7 @@ export class SearchEngine {
         empty: true,
       };
     }
-    const hits = sqlite.ftsFallback(params.projectPath, terms, topK);
+    const hits = sqlite.ftsFallback(params.projectPath, terms, topK, params.filters);
     const results = this.scoredFromSqlite(hits);
     const gapped = applyGapFilter(results, params.gapThreshold);
     return {
@@ -203,18 +260,21 @@ export class SearchEngine {
     where: string,
     warnings: string[],
     topK: number,
-    vectorCount: number,
+    knownCount?: number,
   ): Promise<RetrieveOutcome> {
     // Empty-index check (§5.3).
-    let total = 0;
-    try {
-      total = await lance.count(where);
-    } catch {
-      total = 0;
-    }
+    const total = knownCount ?? await lance.count(where);
+    await this.maybeWarnSchemaMismatch(lance, params.projectPath, warnings);
     if (total === 0) {
-      // Distinguish "no rows for project" from "rows excluded by schema filter".
-      await this.maybeWarnSchemaMismatch(lance, vectorCount, params.projectPath, where, warnings);
+      // A keyword request can still return chunks that are queued in SQLite
+      // while their vectors have not reached LanceDB yet.
+      if (params.legs !== 'semantic' && sqlite) {
+        const fallback = this.sqliteFallback(sqlite, params, normalized.terms, warnings, topK, false);
+        if (!fallback.empty) {
+          warnings.push('sqlite_keyword_fallback: returning matching chunks missing from LanceDB.');
+          return fallback;
+        }
+      }
       const emptyMode: SearchMode = warnings.some((w) => w.startsWith('schema_version_mismatch'))
         ? 'keyword_only'
         : 'hybrid';
@@ -227,8 +287,6 @@ export class SearchEngine {
         empty: true,
       };
     }
-
-    await this.maybeWarnSchemaMismatch(lance, vectorCount, params.projectPath, where, warnings, total);
 
     let effectiveAlpha = params.alpha;
     const wantVector = params.legs !== 'keyword' && effectiveAlpha > 0;
@@ -284,7 +342,7 @@ export class SearchEngine {
           // FTS index missing → SQLite LIKE fallback (§5.7).
           warnings.push(Warn.ftsIndexMissing);
           if (sqlite) {
-            const hits = sqlite.ftsFallback(params.projectPath, normalized.terms, topK);
+            const hits = sqlite.ftsFallback(params.projectPath, normalized.terms, topK, params.filters);
             ftsHits = hits.map((h) => ({ row: h.row, rawScore: h.rawScore }));
             ftsRan = true;
           }
@@ -356,17 +414,25 @@ export class SearchEngine {
   /** Emit a schema-mismatch warning if >10% of a project's vectors are excluded (§5.2). */
   private async maybeWarnSchemaMismatch(
     lance: LanceReader,
-    declaredTotal: number,
     projectPath: string,
-    where: string,
     warnings: string[],
-    matched?: number,
   ): Promise<void> {
-    if (declaredTotal <= 0) return;
-    const compatible = matched ?? (await lance.count(where).catch(() => 0));
-    const excluded = declaredTotal - compatible;
+    const projectOnly = `project_path = ${sqlLiteral(projectPath)}`;
+    const currentSchema = `${projectOnly} AND schema_version = ${sqlLiteral(SCHEMA_VERSION)}`;
+    let projectRows: number;
+    let compatibleRows: number;
+    try {
+      [projectRows, compatibleRows] = await Promise.all([
+        lance.count(projectOnly),
+        lance.count(currentSchema),
+      ]);
+    } catch {
+      return;
+    }
+    if (projectRows <= 0) return;
+    const excluded = projectRows - compatibleRows;
     if (excluded <= 0) return;
-    const ratio = excluded / declaredTotal;
+    const ratio = excluded / projectRows;
     if (ratio <= SCHEMA_MISMATCH_WARN_RATIO) return;
     const versions = await lance.distinctSchemaVersions(projectPath).catch(() => []);
     const stale = versions.find((v) => v !== SCHEMA_VERSION) ?? 'unknown';
