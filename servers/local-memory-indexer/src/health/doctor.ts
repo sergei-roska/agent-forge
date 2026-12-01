@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as lancedb from '@lancedb/lancedb';
 import { Index } from '@lancedb/lancedb';
 import { SCHEMA_VERSION, IVF_REBUILD_THRESHOLD } from '../constants.js';
-import { lanceDbDir } from '../storage/paths.js';
+import { lanceDbDir } from '@agent-forge/local-memory-shared';
 import { CHUNKS_TABLE, openExistingChunksTable } from '../storage/lancedb.js';
 import { ChunksQueueRepo } from '../storage/repositories/ChunksQueueRepo.js';
 import { FingerprintsRepo } from '../storage/repositories/FingerprintsRepo.js';

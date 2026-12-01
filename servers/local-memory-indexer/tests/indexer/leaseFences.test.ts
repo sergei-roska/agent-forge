@@ -42,7 +42,7 @@ import { openDb } from '../../src/storage/sqlite.js';
 import { ChunksQueueRepo } from '../../src/storage/repositories/ChunksQueueRepo.js';
 import { FingerprintsRepo } from '../../src/storage/repositories/FingerprintsRepo.js';
 import { IndexStatsRepo } from '../../src/storage/repositories/IndexStatsRepo.js';
-import { projectDataRoot, sqliteDbPath } from '../../src/storage/paths.js';
+import { projectDataRoot, sqliteDbPath } from '@agent-forge/local-memory-shared';
 import { RunCoordinator } from '../../src/indexer/RunCoordinator.js';
 import { makeDoctorIndexTool } from '../../src/tools/doctorIndex.js';
 

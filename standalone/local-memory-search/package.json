@@ -1,6 +1,6 @@
 {
   "name": "@local-memory/search",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "type": "module",
   "main": "dist/index.js",
   "bin": {

@@ -107,6 +107,7 @@ async function exportServer(serverDir) {
       '@agent-forge/drupal-api-client': resolve(ROOT, 'packages', 'drupal-api-client', 'src', 'index.ts'),
       '@agent-forge/filesystem-index': resolve(ROOT, 'packages', 'filesystem-index', 'src', 'index.ts'),
       '@agent-forge/browser-observer': resolve(ROOT, 'packages', 'browser-observer', 'src', 'index.ts'),
+      '@agent-forge/local-memory-shared': resolve(ROOT, 'packages', 'local-memory-shared', 'src', 'index.ts'),
     },
     external: externalDeps.flatMap((dep) => [dep, `${dep}/*`]),
   });

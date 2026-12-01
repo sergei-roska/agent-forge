@@ -21,7 +21,7 @@ import {
   SCHEMA_MISMATCH_WARN_RATIO,
   SCHEMA_VERSION,
 } from '../constants.js';
-import { rootLogger } from '../observability/logger.js';
+import { rootLogger } from '@agent-forge/local-memory-shared';
 
 export type RetrievalLegs = 'hybrid' | 'semantic' | 'keyword';
 

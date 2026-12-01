@@ -5,7 +5,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import {
   projectDataRootAt, resolveProjectIdentityAt, slugify, sqliteDbPath, lanceDbDir,
-} from '../../src/storage/paths.js';
+} from '@agent-forge/local-memory-shared';
 import { validateProjectPath } from '../../src/tools/validatePath.js';
 import { makeGetIndexingStatusTool } from '../../src/tools/getIndexingStatus.js';
 

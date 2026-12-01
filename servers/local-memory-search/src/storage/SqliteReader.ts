@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sqliteDbPath } from './paths.js';
+import { sqliteDbPath } from '@agent-forge/local-memory-shared';
 import { SCHEMA_VERSION } from '../constants.js';
 import type { ChunkRow } from '../search/types.js';
 import type { MetadataFilters } from '../search/types.js';

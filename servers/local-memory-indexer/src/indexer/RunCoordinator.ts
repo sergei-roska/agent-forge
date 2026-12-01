@@ -41,8 +41,7 @@ import type { PauseIndexingOutput } from '../contracts/pauseIndexing.schema.js';
 import type { ResumeIndexingOutput } from '../contracts/resumeIndexing.schema.js';
 import type { GetIndexingStatusOutput } from '../contracts/getIndexingStatus.schema.js';
 import { IndexerError, LeaseLostError, ErrorCode } from '../errors/codes.js';
-import { rootLogger } from '../observability/logger.js';
-import { projectDataRoot, resolveProjectIdentity } from '../storage/paths.js';
+import { rootLogger, projectDataRoot, resolveProjectIdentity } from '@agent-forge/local-memory-shared';
 
 // ── Priority mapping ──────────────────────────────────────────────────────────
 

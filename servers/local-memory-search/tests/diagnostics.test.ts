@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { SearchEngine } from '../src/search/SearchEngine.js';
 import { makeDoctorIndexTool, makeHealthCheckTool, makeIndexStatusTool } from '../src/tools/diagnosticsTools.js';
-import { projectDataRootAt, lanceDbDir, sqliteDbPath } from '../src/storage/paths.js';
+import { projectDataRootAt, lanceDbDir, sqliteDbPath } from '@agent-forge/local-memory-shared';
 import { seedLanceDb, seedSqlite } from './fixtures.js';
 import type { EmbedRequirement } from '../src/embedding/requirement.js';
 

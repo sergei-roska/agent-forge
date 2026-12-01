@@ -5,7 +5,7 @@ import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { SearchEngine, type QueryEmbedderLike } from '../../src/search/SearchEngine.js';
 import { resolveProjectPath } from '../../src/config.js';
-import { projectDataRoot as searchProjectDataRoot, slugify as searchSlugify } from '../../src/storage/paths.js';
+import { projectDataRoot as searchProjectDataRoot, slugify as searchSlugify } from '@agent-forge/local-memory-shared';
 import { SqliteReader } from '../../src/storage/SqliteReader.js';
 import { FingerprintDiffer } from '../../../local-memory-indexer/src/indexer/scanner/FingerprintDiffer.js';
 import { scanProject } from '../../../local-memory-indexer/src/indexer/scanner/FileScanner.js';
@@ -17,7 +17,7 @@ import type {
   HealthCheckResult,
 } from '../../../local-memory-indexer/src/indexer/embedding/EmbeddingBackend.js';
 import { reconcileIndex } from '../../../local-memory-indexer/src/indexer/IndexReconciler.js';
-import { projectDataRoot, slugify } from '../../../local-memory-indexer/src/storage/paths.js';
+import { projectDataRoot, slugify } from '@agent-forge/local-memory-shared';
 import { readExistingChunksTable } from '../../../local-memory-indexer/src/storage/lancedb.js';
 import { openDb } from '../../../local-memory-indexer/src/storage/sqlite.js';
 import { IndexRunsRepo } from '../../../local-memory-indexer/src/storage/repositories/IndexRunsRepo.js';

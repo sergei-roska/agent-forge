@@ -1,8 +1,7 @@
 import { homedir } from 'node:os';
 import { isAbsolute, resolve, sep } from 'node:path';
 import { SCHEMA_VERSION, DEFAULT_RERANK_MODEL } from './constants.js';
-import { resolveOpenRouterApiKey } from './embedding/openrouterApiKey.js';
-import { resolveProjectIdentity } from './storage/paths.js';
+import { resolveOpenRouterApiKey, resolveProjectIdentity } from '@agent-forge/local-memory-shared';
 
 export interface SearchConfig {
   dataRoot: string;

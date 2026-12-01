@@ -27,7 +27,7 @@ function readKeyFile(path: string): string | undefined {
 }
 
 /**
- * Resolves the OpenRouter API key for OpenRouter embedding operations.
+ * OpenRouter API key resolution.
  *
  * Order: OPENROUTER_API_KEY / OPENAI_API_KEY env vars, then candidate key files
  * (~/.config/agent-forge/openrouter.key, etc.).

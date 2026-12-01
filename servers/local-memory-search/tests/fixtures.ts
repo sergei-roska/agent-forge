@@ -3,8 +3,8 @@ import { Index } from '@lancedb/lancedb';
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import { projectDataRootAt } from '../src/storage/paths.js';
-export { slugify } from '../src/storage/paths.js';
+import { projectDataRootAt } from '@agent-forge/local-memory-shared';
+export { slugify } from '@agent-forge/local-memory-shared';
 
 export const VECTOR_DIM = 8;
 

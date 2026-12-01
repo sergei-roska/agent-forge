@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SqliteReader } from '../../src/storage/SqliteReader.js';
-import { sqliteDbPath } from '../../src/storage/paths.js';
+import { sqliteDbPath } from '@agent-forge/local-memory-shared';
 
 describe('SQLite keyword fallback', () => {
   let dataRoot: string | undefined;

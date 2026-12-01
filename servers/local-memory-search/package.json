@@ -1,6 +1,6 @@
 {
   "name": "@local-memory/search",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "private": true,
   "description": "Read-only local memory search: hybrid/semantic/keyword, context packs, call graphs over LanceDB",
   "type": "module",
@@ -13,9 +13,11 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-vm-modules node_modules/vitest/vitest.mjs run",
+    "eval": "node --experimental-vm-modules node_modules/vitest/vitest.mjs run tests/eval",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@agent-forge/local-memory-shared": "workspace:*",
     "@lancedb/lancedb": "^0.30.0",
     "@modelcontextprotocol/sdk": "latest",
     "apache-arrow": "^18.1.0",

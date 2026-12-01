@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveOpenRouterApiKey, resolveOpenRouterApiKeySource } from '../src/embedding/openrouterApiKey.js';
+import { resolveOpenRouterApiKey, resolveOpenRouterApiKeySource } from '@agent-forge/local-memory-shared';
 
 const ENV_KEYS = ['OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY_FILE', 'HOME'] as const;
 

@@ -15,7 +15,7 @@ import { getConfig } from '../../config.js';
 import { IndexerError, ErrorCode } from '../../errors/codes.js';
 import { withLanceDbRetry, isLockError } from '../../errors/retry.js';
 import { assertSchemaVersion } from '../../storage/lancedb.js';
-import { rootLogger } from '../../observability/logger.js';
+import { rootLogger } from '@agent-forge/local-memory-shared';
 
 // ── LanceDB record builder ────────────────────────────────────────────────────
 

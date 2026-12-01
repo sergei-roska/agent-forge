@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_VECTOR_DIM, openChunksTable, openExistingChunksTable } from '../../src/storage/lancedb.js';
-import { lanceDbDir } from '../../src/storage/paths.js';
+import { lanceDbDir } from '@agent-forge/local-memory-shared';
 
 describe('LanceDB vector dimensions', () => {
   let projectDir = '';

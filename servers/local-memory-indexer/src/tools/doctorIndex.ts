@@ -8,7 +8,7 @@ import { IndexerDoctor } from '../health/doctor.js';
 import { ConcurrencyLock } from '../indexer/ConcurrencyLock.js';
 import { randomUUID } from 'node:crypto';
 import { LOCK_TTL_MS } from '../constants.js';
-import { resolveProjectIdentity } from '../storage/paths.js';
+import { resolveProjectIdentity } from '@agent-forge/local-memory-shared';
 
 export function makeDoctorIndexTool(): ToolDefinition {
   return {

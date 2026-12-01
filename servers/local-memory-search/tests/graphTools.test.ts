@@ -10,7 +10,7 @@ import {
   makeGetImportGraphTool,
   makeTracePathTool,
 } from '../src/tools/graphTools.js';
-import { sqliteDbPath } from '../src/storage/paths.js';
+import { sqliteDbPath } from '@agent-forge/local-memory-shared';
 
 describe('Graph Search MCP Tools', () => {
   let projectPath: string;

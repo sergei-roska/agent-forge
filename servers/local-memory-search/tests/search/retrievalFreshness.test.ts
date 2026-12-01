@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { SearchEngine, type QueryEmbedderLike } from '../../src/search/SearchEngine.js';
-import { sqliteDbPath } from '../../src/storage/paths.js';
+import { sqliteDbPath } from '@agent-forge/local-memory-shared';
 import { seedSqlite, slugify, type SeedChunk } from '../fixtures.js';
 
 const PROJECT = '/virtual/retrieval-freshness';

@@ -1,21 +1,23 @@
 /**
  * Structured JSON logger — writes to stderr (stdout is reserved for MCP stdio transport).
  *
+ * Shared between local-memory-indexer and local-memory-search.
  * Every line is a JSON object with at minimum { ts, level, msg }.
- * Search pipeline fields (Spec 08.2 §6 Observability):
- *   { run_id, project_path, tool, step, duration_ms, mode, result_count, warnings_count }
  */
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export interface LogContext {
-  run_id?:        string;
-  project_path?:  string;
-  tool?:          string;
-  step?:          string;
-  duration_ms?:   number;
-  mode?:          string;
-  result_count?:  number;
+  run_id?:         string;
+  phase?:          string;
+  chunk_id?:       string;
+  duration_ms?:    number;
+  warning_count?:  number;
+  project_path?:   string;
+  tool?:           string;
+  step?:           string;
+  mode?:           string;
+  result_count?:   number;
   warnings_count?: number;
   /** Any extra structured fields. */
   [key: string]: unknown;
@@ -73,5 +75,5 @@ export class Logger {
   }
 }
 
-/** Process-wide root logger. Use `.child({run_id, tool})` for scoped loggers. */
+/** Process-wide root logger. Use `.child({run_id, phase})` for scoped loggers. */
 export const rootLogger = new Logger();

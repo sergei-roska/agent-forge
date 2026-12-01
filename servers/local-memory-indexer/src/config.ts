@@ -8,7 +8,7 @@ import {
   LOCK_TTL_MS,
 } from './constants.js';
 
-import { resolveOpenRouterApiKey } from './indexer/embedding/openrouterApiKey.js';
+import { resolveOpenRouterApiKey } from '@agent-forge/local-memory-shared';
 
 export interface IndexerConfig {
   /** Root dir for all per-project LanceDB + SQLite data. Shared with local-memory-search. */

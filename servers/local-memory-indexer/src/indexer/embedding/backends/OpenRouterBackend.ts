@@ -9,7 +9,7 @@ import type {
   HealthCheckResult,
   BackendCapabilities,
 } from '../EmbeddingBackend.js';
-import { resolveOpenRouterApiKey } from '../openrouterApiKey.js';
+import { resolveOpenRouterApiKey } from '@agent-forge/local-memory-shared';
 
 export class OpenRouterBackend implements EmbeddingBackend {
   readonly name = 'openrouter' as const;

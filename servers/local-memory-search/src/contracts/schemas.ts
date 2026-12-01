@@ -84,7 +84,7 @@ export const retrieveContextPackShape = {
   max_chars: z.number().int().min(1).default(DEFAULT_CONTEXT_PACK_MAX_CHARS).describe('Total char budget for all excerpts.'),
   include_neighbors: z.boolean().default(true).describe('Append adjacent chunks to excerpts.'),
   neighbor_hops: z.number().int().min(0).max(3).default(1).describe('Neighbor expansion depth (0–3).'),
-  rerank: z.boolean().default(false).describe('LLM rerank excerpts (granite4.1:3b).'),
+  rerank: z.boolean().default(true).describe('Cross-encoder re-rank of retrieved candidates via qwen/qwen3-reranker-8b (OpenRouter /rerank) before packing. On by default for code queries; gracefully skipped with a rerank_unavailable warning when the endpoint or API key is unavailable. Set false to skip the extra call.'),
   truncate_strategy: z.enum(['middle', 'tail', 'head']).default('middle').describe('Excerpt truncation: middle | tail | head.'),
   filters: filtersShape,
   alpha: z.number().min(0).max(1).default(DEFAULT_ALPHA).describe('RRF semantic weight for initial retrieval.'),

@@ -6,7 +6,7 @@ import { openDb } from '../../src/storage/sqlite.js';
 import { ChunksQueueRepo } from '../../src/storage/repositories/ChunksQueueRepo.js';
 import { IndexerDoctor } from '../../src/health/doctor.js';
 import { SCHEMA_VERSION } from '../../src/constants.js';
-import { lanceDbDir } from '../../src/storage/paths.js';
+import { lanceDbDir } from '@agent-forge/local-memory-shared';
 import type Database from 'better-sqlite3';
 
 describe('IndexerDoctor', () => {

@@ -1,8 +1,16 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { getConfig } from '../config.js';
+
+/** Resolve the shared data root from environment (same logic in both servers). */
+function getDataRoot(): string {
+  return path.resolve(
+    process.env['LOCAL_VECTOR_SEARCH_DATA_ROOT'] ??
+    `${homedir()}/.agent-forge/local-memory-search`,
+  );
+}
 
 function canonicalProjectPath(projectPath: string): string {
   if (typeof projectPath !== 'string' || projectPath.includes('\0') || !path.isAbsolute(projectPath)) {
@@ -23,7 +31,7 @@ function legacySlug(projectPath: string): string {
     .slice(0, 128);
 }
 
-/** Stable, collision-resistant project directory name shared with local-memory-search. */
+/** Stable, collision-resistant project directory name shared between local-memory-indexer and local-memory-search. */
 export function slugify(projectPath: string): string {
   const canonical = canonicalProjectPath(projectPath);
   const readable = legacySlug(canonical).slice(0, 48) || 'project';
@@ -176,7 +184,7 @@ export function projectDataRootAt(dataRoot: string, projectPath: string): string
 }
 
 export function projectDataRoot(projectPath: string): string {
-  return projectStorageFor(getConfig().dataRoot, projectPath).root;
+  return projectStorageFor(getDataRoot(), projectPath).root;
 }
 
 /** Resolve the exact project_path namespace stored in the selected index, read-only. */
@@ -185,15 +193,15 @@ export function resolveProjectIdentityAt(dataRoot: string, projectPath: string):
 }
 
 export function resolveProjectIdentity(projectPath: string): string {
-  return resolveProjectIdentityAt(getConfig().dataRoot, projectPath);
+  return resolveProjectIdentityAt(getDataRoot(), projectPath);
 }
 
 export function sqliteDbPath(projectPath: string): string {
-  const config = getConfig();
-  return checkedStoragePath(config.dataRoot, path.join(projectStorageFor(config.dataRoot, projectPath).root, 'state.db'), projectPath);
+  const dataRoot = getDataRoot();
+  return checkedStoragePath(dataRoot, path.join(projectStorageFor(dataRoot, projectPath).root, 'state.db'), projectPath);
 }
 
 export function lanceDbDir(projectPath: string): string {
-  const config = getConfig();
-  return checkedStoragePath(config.dataRoot, path.join(projectStorageFor(config.dataRoot, projectPath).root, 'lancedb'), projectPath);
+  const dataRoot = getDataRoot();
+  return checkedStoragePath(dataRoot, path.join(projectStorageFor(dataRoot, projectPath).root, 'lancedb'), projectPath);
 }

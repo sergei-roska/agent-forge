@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { resolveProjectPath } from '../../src/config.js';
-import { projectDataRootAt, resolveProjectIdentityAt, slugify } from '../../src/storage/paths.js';
-import { slugify as indexerSlugify } from '../../../local-memory-indexer/src/storage/paths.js';
+import { projectDataRootAt, resolveProjectIdentityAt, slugify } from '@agent-forge/local-memory-shared';
+import { slugify as indexerSlugify } from '@agent-forge/local-memory-shared';
 
 const roots: string[] = [];
 

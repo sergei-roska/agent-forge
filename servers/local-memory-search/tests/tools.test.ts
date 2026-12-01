@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -112,11 +112,41 @@ describe('get_chunk / read_chunk_neighbors', () => {
 describe('retrieve_context_pack budget', () => {
   it('respects the max_chars budget and reports usage', async () => {
     const res = await call('retrieve_context_pack', {
-      query: 'workflow aliases', project_path: PROJECT, max_chars: 40, include_neighbors: false,
+      query: 'workflow aliases', project_path: PROJECT, max_chars: 40, include_neighbors: false, rerank: false,
     });
     const data = res.data as { budget: { max_chars: number; used_chars: number; truncated: boolean } };
     expect(data.budget.max_chars).toBe(40);
     expect(data.budget.used_chars).toBeLessThanOrEqual(40);
+  });
+
+  it('re-ranks by default (rerank defaults to true) via the OpenRouter /rerank endpoint', async () => {
+    const originalFetch = globalThis.fetch;
+    const savedKey = process.env['OPENROUTER_API_KEY'];
+    process.env['OPENROUTER_API_KEY'] = 'test-key';
+    // Identity rerank: echo candidates back in order so the pack stays
+    // deterministic while still proving the default path calls /rerank.
+    const fetchMock = vi.fn().mockImplementation(async (_url: string, init: { body: string }) => {
+      const n = (JSON.parse(init.body).documents as unknown[]).length;
+      return {
+        ok: true,
+        json: async () => ({
+          results: Array.from({ length: n }, (_, index) => ({ index, relevance_score: 1 - index * 0.01 })),
+        }),
+      } as Response;
+    });
+    globalThis.fetch = fetchMock;
+    try {
+      const res = await call('retrieve_context_pack', {
+        query: 'function', project_path: PROJECT, max_chars: 400, include_neighbors: false,
+      });
+      expect((res.data as { rerank_applied: boolean }).rerank_applied).toBe(true);
+      expect(fetchMock).toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (savedKey === undefined) delete process.env['OPENROUTER_API_KEY'];
+      else process.env['OPENROUTER_API_KEY'] = savedKey;
+      vi.restoreAllMocks();
+    }
   });
 });
 

@@ -1,6 +1,6 @@
 import * as lancedb from '@lancedb/lancedb';
 import fs from 'node:fs';
-import { lanceDbDir } from './paths.js';
+import { lanceDbDir } from '@agent-forge/local-memory-shared';
 import { CHUNKS_TABLE } from '../constants.js';
 import type { ChunkRow } from '../search/types.js';
 import { ReadOnlyViolationError } from '../errors/codes.js';

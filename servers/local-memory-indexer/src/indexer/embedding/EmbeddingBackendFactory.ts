@@ -2,7 +2,7 @@ import { getConfig, type IndexerConfig } from '../../config.js';
 import { IndexerError, ErrorCode } from '../../errors/codes.js';
 import { OpenRouterBackend } from './backends/OpenRouterBackend.js';
 import type { BackendCapabilities, EmbeddingBackend } from './EmbeddingBackend.js';
-import { rootLogger } from '../../observability/logger.js';
+import { rootLogger } from '@agent-forge/local-memory-shared';
 import {
   DEFAULT_BACKEND,
   DEFAULT_OPENROUTER_EMBED_MODEL,
