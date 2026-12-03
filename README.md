@@ -114,7 +114,7 @@ Add the following block to your MCP client configuration (e.g. `claude_desktop_c
 }
 ```
 
-*Note: For the local memory servers (`local-memory-indexer` and `local-memory-search`), provide an OpenRouter API key via `OPENROUTER_API_KEY` (or in `~/.config/agent-forge/openrouter.key` with `chmod 600`). By default, the servers use `qwen/qwen3-embedding-8b` for vector embeddings (4096 dimensions), `meta-llama/llama-3.2-3b-instruct:free` for chunk enrichment, and `qwen/qwen3-reranker-8b` for query-time re-ranking. Adjust the index storage path via `LOCAL_VECTOR_SEARCH_DATA_ROOT` if needed (defaults to `~/.agent-forge/local-memory-search`).*
+*Note: For the local memory servers (`local-memory-indexer` and `local-memory-search`), see the server READMEs for Ubuntu keyring setup. Environment variables take precedence; existing key files remain supported. By default, the servers use `qwen/qwen3-embedding-8b` for vector embeddings (4096 dimensions), `meta-llama/llama-3.2-3b-instruct:free` for chunk enrichment, and `qwen/qwen3-reranker-8b` for query-time re-ranking. Adjust the index storage path via `LOCAL_VECTOR_SEARCH_DATA_ROOT` if needed (defaults to `~/.agent-forge/local-memory-search`).*
 
 ## License
 

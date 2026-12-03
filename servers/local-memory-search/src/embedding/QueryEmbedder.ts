@@ -84,7 +84,7 @@ export class QueryEmbedder {
   private async embedViaOpenRouter(query: string, model: string): Promise<number[] | null> {
     const apiKey = this.cfg.openrouterApiKey;
     if (!apiKey) {
-      throw new Error('no OpenRouter API key (set OPENROUTER_API_KEY or create ~/.config/agent-forge/openrouter.key)');
+      throw new Error('No OpenRouter API key found. Store it in the keyring (see local-memory-search README) or set OPENROUTER_API_KEY.');
     }
     const baseUrl = this.cfg.openrouterBaseUrl.replace(/\/+$/, '');
     const res = await fetch(`${baseUrl}/embeddings`, {

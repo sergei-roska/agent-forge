@@ -191,7 +191,13 @@ fails the semantic leg instead of returning meaningless nearest neighbours.
 
 ## 🚀 Installation & Configuration
 
-OpenRouter requires an API key. Save it in `~/.config/agent-forge/openrouter.key` (`chmod 600`) or set the `OPENROUTER_API_KEY` environment variable. The key file is shared with the indexer.
+OpenRouter requires an API key. On Ubuntu, store it in the keyring for both local-memory servers:
+
+```bash
+secret-tool store --label='agent-forge OpenRouter API key' application agent-forge credential openrouter-api-key
+```
+
+Paste the key at the prompt. Install `libsecret-tools` if `secret-tool` is missing. Environment variables take precedence over the keyring; existing key files remain available as fallbacks.
 
 Re-ranking uses `qwen/qwen3-reranker-8b` via OpenRouter `/rerank`. Local Ollama is only needed if querying a legacy Ollama-built index.
 

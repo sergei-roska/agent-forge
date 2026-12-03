@@ -11,7 +11,7 @@ import {
 } from 'apache-arrow';
 import fs from 'node:fs';
 import { SCHEMA_VERSION } from '../constants.js';
-import { lanceDbDir } from './paths.js';
+import { lanceDbDir } from '@agent-forge/local-memory-shared';
 import { IndexerError, ErrorCode } from '../errors/codes.js';
 
 /**

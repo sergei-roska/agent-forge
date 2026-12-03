@@ -34,7 +34,7 @@ export class OpenRouterBackend implements EmbeddingBackend {
 
   async embed(texts: string[], opts?: EmbedOptions): Promise<number[][]> {
     if (!this.apiKey) {
-      throw new Error('OpenRouter API Key is missing. Set OPENROUTER_API_KEY env var or add key to ~/.config/agent-forge/openrouter.key');
+      throw new Error('OpenRouter API key is missing. Store it in the keyring (see local-memory-indexer README) or set OPENROUTER_API_KEY.');
     }
 
     if (texts.length === 0) {

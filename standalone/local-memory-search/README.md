@@ -25,7 +25,8 @@ affect read latency; lock retries and fallback results surface that degradation.
 - **Per-project isolation** - every query is filtered by `project_path` **and**
   `schema_version`; no cross-project federation.
 - **Agent-ready context packs** - token-budgeted excerpts with optional neighbor
-  expansion and optional `qwen/qwen3-reranker-8b` cross-encoder re-ranking.
+  expansion and `qwen/qwen3-reranker-8b` cross-encoder re-ranking **on by default**
+  (gracefully skipped with a warning when the endpoint/key is unavailable).
 - **Index freshness** - cached readers are checked against the selected storage
   path and filesystem identity. Result keys include storage revisions;
   `cache_bust` reopens readers and invalidates the project's cached results.
@@ -37,7 +38,7 @@ affect read latency; lock retries and fallback results surface that degradation.
 | `search_hybrid` | Primary hybrid (vector + BM25/RRF) search. |
 | `search_semantic` | Pure vector ANN search. |
 | `search_keyword` | Pure BM25/FTS keyword search. |
-| `retrieve_context_pack` | Token-budgeted context pack with neighbor expansion + optional re-rank. |
+| `retrieve_context_pack` | Token-budgeted context pack with neighbor expansion + cross-encoder re-rank (on by default). |
 | `read_chunk_neighbors` | Adjacent chunks before/after a hit. |
 | `get_chunk` | Fetch one chunk by stable `chunk_id`. |
 | `search_similar` | Find chunks similar to a file/function via its stored vector. |
@@ -110,7 +111,7 @@ ownership is rejected. Search never migrates or repairs that storage.
   - `max_chars` (integer, default `12000`): Total char budget for all excerpts.
   - `include_neighbors` (boolean, default `true`): Append adjacent chunks.
   - `neighbor_hops` (integer, default `1`): Expansion depth (0-3).
-  - `rerank` (boolean, default `false`): Cross-encoder re-ranking via `qwen/qwen3-reranker-8b` using the OpenRouter `/rerank` endpoint.
+  - `rerank` (boolean, default `true`): Cross-encoder re-ranking via `qwen/qwen3-reranker-8b` using the OpenRouter `/rerank` endpoint. Set `false` to skip the extra network call; when the endpoint or API key is unavailable the pack still returns with a `rerank_unavailable` warning.
   - `truncate_strategy` (enum: `"middle" | "tail" | "head"`, default `"middle"`).
   - `filters` (object, optional): Pre-filter hits.
   - `alpha` (number, default `0.65`).
@@ -190,7 +191,13 @@ fails the semantic leg instead of returning meaningless nearest neighbours.
 
 ## 🚀 Installation & Configuration
 
-OpenRouter requires an API key. Save it in `~/.config/agent-forge/openrouter.key` (`chmod 600`) or set the `OPENROUTER_API_KEY` environment variable. The key file is shared with the indexer.
+OpenRouter requires an API key. On Ubuntu, store it in the keyring for both local-memory servers:
+
+```bash
+secret-tool store --label='agent-forge OpenRouter API key' application agent-forge credential openrouter-api-key
+```
+
+Paste the key at the prompt. Install `libsecret-tools` if `secret-tool` is missing. Environment variables take precedence over the keyring; existing key files remain available as fallbacks.
 
 Re-ranking uses `qwen/qwen3-reranker-8b` via OpenRouter `/rerank`. Local Ollama is only needed if querying a legacy Ollama-built index.
 

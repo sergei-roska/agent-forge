@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@local-memory/search@1.0.19"
+        "@local-memory/search@1.0.20"
       ]
     }
   }

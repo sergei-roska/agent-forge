@@ -118,7 +118,7 @@ active writer using `CONCURRENT_INDEXING_REJECTED`.
 
 ## 🤖 Model Stack & Strategy
 
-- **Embedding Model**: `qwen/qwen3-embedding-8b` (4096 dimensions) via OpenRouter. API key loaded from `OPENROUTER_API_KEY` / `OPENAI_API_KEY` or `~/.config/agent-forge/openrouter.key`.
+- **Embedding Model**: `qwen/qwen3-embedding-8b` (4096 dimensions) via OpenRouter. The API key can be loaded from the Ubuntu keyring, environment variables, or a key file.
 - **Chunk Enrichment**: `meta-llama/llama-3.2-3b-instruct:free` via OpenRouter.
 
 > [!IMPORTANT]
@@ -129,7 +129,13 @@ active writer using `CONCURRENT_INDEXING_REJECTED`.
 
 ## 🚀 Installation & Configuration
 
-OpenRouter requires an API key. Save it in `~/.config/agent-forge/openrouter.key` (`chmod 600`) or set the `OPENROUTER_API_KEY` environment variable. The key file is shared with the search server.
+OpenRouter requires an API key. On Ubuntu, store it in the keyring for both local-memory servers:
+
+```bash
+secret-tool store --label='agent-forge OpenRouter API key' application agent-forge credential openrouter-api-key
+```
+
+Paste the key at the prompt. Install `libsecret-tools` if `secret-tool` is missing. Environment variables take precedence over the keyring; existing key files remain available as fallbacks.
 
 With `enrich=true` (the default), an unreachable enrichment model fails the run with
 `ENRICHMENT_BACKEND_UNAVAILABLE` rather than producing an index with empty summaries

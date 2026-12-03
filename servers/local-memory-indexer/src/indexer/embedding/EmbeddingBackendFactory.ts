@@ -97,7 +97,7 @@ function instantiate(
 function unavailableHint(cfg: IndexerConfig): string {
   return cfg.openrouterApiKey
     ? 'The API key was found but the OpenRouter embedding call failed - check quota, network access, and model validity.'
-    : 'No API key found: set OPENROUTER_API_KEY or create ~/.config/agent-forge/openrouter.key.';
+    : 'No OpenRouter API key found: store it in the keyring (see local-memory-indexer README) or set OPENROUTER_API_KEY.';
 }
 
 /**
